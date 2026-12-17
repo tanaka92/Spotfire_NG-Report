@@ -51,6 +51,9 @@
 #     props()               文書プロパティの一覧（名前・型・現在値）
 #     graph()               全ページ・全ビジュアルのタイトル（グラフ名の確認）
 #     trellis("グラフ名")    トレリスのページ数と、取れればページ名
+#   ★ yomu_html(パス)       調べた結果を1枚のHTMLにして書き出す
+#     yomi("名前")          その名前の読みと意味だけを出す
+#     dotnet_ban()          この環境の .NET の版
 #     ima()                 スクリプトから見えている名前の一覧
 # ================================================================================
 
@@ -1018,6 +1021,29 @@ divmod|ディブモッド|商と余りを一度に出す
 7|セブン|数字の7
 8|エイト|数字の8
 9|ナイン|数字の9
+=== Pythonの型が持つメソッド ===
+lower|ロワー|小文字にする
+upper|アッパー|大文字にする
+rsplit|アールスプリット|右から分ける（right split）
+rstrip|アールストリップ|右端を剥ぐ
+lstrip|エルストリップ|左端を剥ぐ
+startswith|スターツウィズ|〜で始まるか
+endswith|エンズウィズ|〜で終わるか
+find|ファインド|探す
+items|アイテムズ|品目（複数）→鍵と値の組の一覧
+keys|キーズ|鍵（複数）→見出しの一覧
+values|バリューズ|値（複数）
+get|ゲット|取る（無ければ既定値）
+pop|ポップ|取り出して外す
+insert|インサート|差し込む
+extend|エクステンド|伸ばす→後ろにつなげる
+update|アップデート|最新にする→まとめて入れ替える
+format|フォーマット|書式を当てる
+encode|エンコード|符号に変える
+decode|デコード|符号から戻す
+zfill|ゼットフィル|左を0で埋める（zero fill）
+ljust|エルジャスト|左寄せで桁を揃える
+rjust|アールジャスト|右寄せで桁を揃える
 === よく出る語（-er の幹になるもの） ===
 Provide|プロバイド|供給する
 Manage|マネージ|管理する
@@ -1362,6 +1388,20 @@ def yomi(namae, shizuka=False):
     return (yomi_zen, u" ＋ ".join(imi_ari), suitei)
 
 
+def _shuukei(code):
+    u"""コードを走査して分類まで済ませる。画面表示にもHTML出力にも同じものを使う。
+    戻り値は (出現, 代入, 原文の行, 分類結果, 式メンバー)。"""
+    shutsugen, daitu, gyou_moto, mae_dot = _kaiseki(code)
+    kekka = {}
+    for n in shutsugen.keys():
+        kumi = _kaiketsu_c(n)
+        if kumi[0] == u"不明" and u"." not in n and mae_dot.get(n):
+            kumi = (u"メンバー", n,
+                    u"直前の式（呼び出しの戻り値や添字の結果）に対するメンバー")
+        kekka[n] = kumi
+    return shutsugen, daitu, gyou_moto, kekka, mae_dot
+
+
 def _yomi_gyou(namae, michumei=None, sage=u"        "):
     u"""名前1つぶんの「読み」と「意味」の行を出す。yomu() から呼ばれる。"""
     yomi_zen, imi, suitei = yomi(namae, True)
@@ -1385,17 +1425,9 @@ def yomu(code, kuwashiku=False):
 
     名前ごとに「どの行で」「どう呼ばれているか」「受け手は何者か」まで出す。
     """
-    shutsugen, daitu, gyou_moto, mae_dot = _kaiseki(code)
+    shutsugen, daitu, gyou_moto, kekka, mae_dot = _shuukei(code)
     michumei = set()                      # 語彙表に無かった語を貯める
     mitsuketa = list(shutsugen.keys())
-
-    kekka = {}
-    for n in mitsuketa:
-        kumi = _kaiketsu_c(n)
-        if kumi[0] == u"不明" and u"." not in n and mae_dot.get(n):
-            kumi = (u"メンバー", n,
-                    u"直前の式（呼び出しの戻り値や添字の結果）に対するメンバー")
-        kekka[n] = kumi
 
     jun = [u"Spotfire", u".NET", u"メンバー", u"Python組み込み", u"Python",
            u"Python文法", u"途中まで", u"不明"]
@@ -1531,7 +1563,295 @@ def yomu_file(pasu, kuwashiku=False):
         print u"→ パスを ur\"...\" で囲み、円記号はそのままでよい（raw文字列）"
         return None
     print u"ファイル: %s （%d 行）" % (pasu, len(code.split(u"\n")))
-    return yomu(code, kuwashiku)
+    kekka = yomu(code, kuwashiku)
+    print u"※ HTMLにまとめるなら yomu_html(同じパス) ─ 行番号から本文に飛べる形で出る"
+    return kekka
+
+
+# ================================================================================
+#  調査結果を HTML にして書き出す
+#
+#    yomu_html(ur"C:\Users\＜自分＞\Desktop\spc_report_min2_weekly.py")
+#      → 同じ場所に  spc_report_min2_weekly_調査.html  ができる
+#
+#  1ファイルで完結する（外部のCSSや画像を読みに行かない）ので、
+#  メールに付けても、共有フォルダに置いても、そのまま開ける。
+#  行番号は本文へのリンクになっていて、押すとその行まで飛ぶ。
+# ================================================================================
+
+
+def _esc(s):
+    u"""HTMLとして出してはいけない文字を逃がす。コードには < > & が普通に出る。"""
+    s = s.replace(u"&", u"&amp;").replace(u"<", u"&lt;").replace(u">", u"&gt;")
+    return s.replace(u'"', u"&quot;")
+
+
+_CSS = u"""
+:root{--bg:#F4F6F7;--panel:#fff;--line:#D3DADE;--ink:#16232B;--dim:#54646E;
+ --sig:#0E6E6A;--sig-bg:#E2EFEE;--warn:#8A5A12;--warn-bg:#FAF0DC;--code:#EDF1F2;}
+@media(prefers-color-scheme:dark){:root{--bg:#101A20;--panel:#17242C;--line:#2B3C46;
+ --ink:#E6EDF0;--dim:#9AAEB8;--sig:#4FBDB6;--sig-bg:#13302F;--warn:#D9A24A;
+ --warn-bg:#2E2414;--code:#0D161B;color-scheme:dark;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.7;font-size:15px;
+ font-family:"Hiragino Kaku Gothic ProN","Yu Gothic Medium","Yu Gothic",Meiryo,sans-serif}
+code,pre,.mono{font-family:Consolas,"Courier New",monospace}
+.wrap{max-width:1100px;margin:0 auto;padding:28px 18px 80px}
+h1{font-size:24px;margin:0 0 6px}
+h2{font-size:19px;margin:38px 0 6px;border-bottom:3px solid var(--sig);padding-bottom:6px}
+h2 .n{font-size:13px;color:var(--sig);font-family:Consolas,monospace}
+.sub{color:var(--dim);font-size:13px;margin:0 0 18px}
+.tot{background:var(--panel);border:1px solid var(--line);border-radius:6px;
+ padding:12px 16px;margin:0 0 18px;font-size:14px}
+.tot b{color:var(--sig)}
+.guide{color:var(--dim);font-size:13px;margin:0 0 12px}
+.item{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--sig);
+ border-radius:4px;padding:10px 14px;margin:0 0 9px}
+.nm{font-weight:700;font-size:15px;font-family:Consolas,monospace;word-break:break-all}
+.full{color:var(--dim);font-size:12px;font-family:Consolas,monospace;word-break:break-all}
+.yo{margin:4px 0 0;font-size:14px}
+.yo .lb{display:inline-block;min-width:3.2em;color:var(--sig);font-size:12px}
+.sui{color:var(--warn);font-size:12px}
+.hit{margin:4px 0 0;font-size:12px;color:var(--dim);font-family:Consolas,monospace}
+.hit a{color:var(--sig);text-decoration:none;border-bottom:1px dotted var(--sig)}
+.doc{margin:4px 0 0;font-size:12px;word-break:break-all}
+.doc a{color:var(--sig)}
+.src{margin:4px 0 0;background:var(--code);padding:5px 8px;border-radius:3px;
+ font-family:Consolas,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all}
+.tr{margin:5px 0 0;font-size:12px;color:var(--dim);font-family:Consolas,monospace;
+ white-space:pre-wrap}
+.tr b{color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:0 0 14px}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--sig-bg)}
+.box{background:var(--warn-bg);border:1px solid var(--warn);border-radius:6px;
+ padding:12px 16px;margin:0 0 18px;font-size:14px}
+.box b{color:var(--warn)}
+#q{width:100%;padding:9px 12px;font-size:15px;border:1px solid var(--line);
+ border-radius:5px;background:var(--panel);color:var(--ink);font-family:inherit}
+.bar{position:sticky;top:0;background:var(--bg);padding:10px 0;z-index:5;
+ border-bottom:1px solid var(--line)}
+.nav{font-size:13px;margin:8px 0 0}
+.nav a{color:var(--sig);text-decoration:none;margin-right:14px;white-space:nowrap}
+#code{background:var(--code);padding:12px;border-radius:5px;overflow-x:auto;
+ font-size:12px;line-height:1.55}
+#code .ln{color:var(--dim);user-select:none}
+#code span.hl{background:var(--sig-bg);display:inline-block;width:100%}
+.none{color:var(--dim);font-size:13px}
+"""
+
+_JS = u"""
+function fil(){
+ var q=document.getElementById('q').value.toLowerCase();
+ var a=document.getElementsByClassName('item'),i,n=0;
+ for(i=0;i<a.length;i++){
+  var t=a[i].getAttribute('data-k');
+  var ok=(q==''||t.indexOf(q)>=0);
+  a[i].style.display=ok?'':'none'; if(ok)n++;
+ }
+ document.getElementById('cnt').textContent=(q==''?'':n+' 件');
+}
+window.addEventListener('hashchange',mk); window.addEventListener('load',mk);
+function mk(){
+ var h=location.hash; if(h.indexOf('#L')!=0)return;
+ var e=document.getElementById(h.substring(1)); if(!e)return;
+ var o=document.getElementsByClassName('hl'),i;
+ for(i=o.length-1;i>=0;i--)o[i].className='';
+ e.className='hl';
+}
+"""
+
+
+def _html_item(namae, kekka_kumi, shutsugen, daitu, gyou_moto, mem_mode=False,
+               yomi_mei=None):
+    u"""名前1つぶんの箱を作る。
+    yomi_mei: 読みを出す対象。bi.CurrentValue のような形では、受け手の bi は
+              本体のローカル変数で読む意味がないので、CurrentValue だけを渡す。"""
+    shurui, zenmei, michi = kekka_kumi
+    yomi_zen, imi, suitei = yomi(yomi_mei if yomi_mei else namae, True)
+    basho = shutsugen.get(namae, [])
+    kagi = (namae + u" " + yomi_zen + u" " + (imi or u"") + u" " + zenmei).lower()
+    h = []
+    h.append(u'<div class="item" data-k="%s">' % _esc(kagi))
+    h.append(u'<div class="nm">%s</div>' % _esc(namae))
+    if zenmei and zenmei != namae:
+        h.append(u'<div class="full">%s</div>' % _esc(zenmei))
+    h.append(u'<div class="yo"><span class="lb">読み</span>%s%s</div>' % (
+        _esc(yomi_zen),
+        u' <span class="sui">〔一部は綴りからの推定〕</span>' if suitei else u""))
+    if imi:
+        h.append(u'<div class="yo"><span class="lb">意味</span>%s</div>' % _esc(imi))
+    if suitei:
+        h.append(u'<div class="yo"><span class="lb"></span>'
+                 u'<span class="sui">語彙表に無い語: %s</span></div>'
+                 % _esc(u", ".join(suitei)))
+    if basho:
+        riku = []
+        for (g, k) in basho[:12]:
+            riku.append(u'<a href="#L%d">%d</a>(%s)' % (g, g, _esc(k)))
+        nokori = u" ほか%d箇所" % (len(basho) - 12) if len(basho) > 12 else u""
+        h.append(u'<div class="hit">行 %s%s</div>' % (u", ".join(riku), nokori))
+    if michi and michi.startswith(u"http"):
+        url_bu = michi.split(u"  ")
+        h.append(u'<div class="doc"><a href="%s" target="_blank">%s</a>%s</div>' % (
+            _esc(url_bu[0]), _esc(url_bu[0]),
+            u" " + _esc(u"  ".join(url_bu[1:])) if len(url_bu) > 1 else u""))
+    elif michi:
+        h.append(u'<div class="doc">%s</div>' % _esc(michi))
+    if basho:
+        saisho = basho[0][0]
+        if 1 <= saisho <= len(gyou_moto):
+            h.append(u'<div class="src">%s</div>' % _esc(gyou_moto[saisho - 1].strip()))
+    if mem_mode:
+        atama = namae.split(u".")[0]
+        if u"." in namae:
+            tr = _ukete_setsumei(atama, daitu, u"", 2, None, basho[0][0] if basho else None)
+            if tr:
+                h.append(u'<div class="tr">%s</div>' % _esc(u"\n".join(tr)))
+        else:
+            h.append(u'<div class="tr">受け手は変数ではなく直前の式。'
+                     u'上の行を見て、その式が何を返すかから辿る</div>')
+    h.append(u'</div>')
+    return u"\n".join(h)
+
+
+def yomu_html(pasu, dest=None, kuwashiku=False):
+    u"""指定した .py を調べて、結果を HTML ファイルに書き出す。
+
+        yomu_html(ur"C:\\Users\\＜自分＞\\Desktop\\spc_report_min2_weekly.py")
+
+    dest を省くと、調べたファイルと同じ場所に ＜元の名前＞_調査.html を作る。
+    """
+    import codecs
+    import os
+    try:
+        f = codecs.open(pasu, "r", "utf-8")
+        code = f.read()
+        f.close()
+    except Exception, err:
+        print u"読めない:", err
+        print u'→ パスを ur"..." で囲む（円記号はそのままでよい）'
+        return None
+
+    if dest is None:
+        moto, _e = os.path.splitext(pasu)
+        dest = moto + u"_調査.html"
+
+    shutsugen, daitu, gyou_moto, kekka, mae_dot = _shuukei(code)
+    michumei = set()
+    for n in kekka:
+        if kekka[n][0] in (u"Spotfire", u".NET", u"メンバー"):
+            mei = kekka[n][1] if kekka[n][0] == u"メンバー" else n
+            for w in yomi(mei, True)[2]:
+                if len(w) > 2 and not w.isdigit():
+                    michumei.add(w)
+
+    jun = [(u"Spotfire", u"Spotfire独自。下のURLが唯一の情報源で、解説書は存在しない"),
+           (u".NET", u"Windowsの部品。404のときは ?view= を外すか、末尾の .メンバー名 を落とす"),
+           (u"メンバー", u"このコードが触っているAPI。受け手の代入行まで辿ってある"),
+           (u"Python組み込み", u"Pythonの組み込み。2.7のドキュメントで確定する"),
+           (u"Python", u"Pythonのオブジェクト"),
+           (u"Python文法", u"Pythonの文法"),
+           (u"途中まで", u"途中までしか辿れない。綴りかバージョン違いの疑い"),
+           (u"不明", u"この実行では解決できない。ローカル変数か綴り間違い")]
+
+    kazoe = {}
+    for n in kekka:
+        kazoe[kekka[n][0]] = kazoe.get(kekka[n][0], 0) + 1
+
+    h = []
+    h.append(u'<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">')
+    h.append(u'<meta name="viewport" content="width=device-width,initial-scale=1">')
+    h.append(u'<title>調査: %s</title>' % _esc(os.path.basename(pasu)))
+    h.append(u'<style>%s</style></head><body><div class="wrap">' % _CSS)
+    h.append(u'<h1>%s ─ 名前の調査</h1>' % _esc(os.path.basename(pasu)))
+    h.append(u'<p class="sub">%s<br>'
+             u'spotfire_probe.py / yomu_html() が自動生成。'
+             u'行番号を押すと、下の本文のその行に飛びます。</p>' % _esc(pasu))
+    h.append(u'<div class="tot">名前 <b>%d</b> 個 ／ 延べ <b>%d</b> 箇所 ／ 全 <b>%d</b> 行'
+             u'<br>内訳: %s</div>' % (
+                 len(kekka), sum([len(v) for v in shutsugen.values()]), len(gyou_moto),
+                 _esc(u" ／ ".join([u"%s %d" % (s, kazoe[s])
+                                    for (s, _d) in jun if s in kazoe]))))
+    h.append(u'<div class="bar"><input id="q" type="text" onkeyup="fil()" '
+             u'placeholder="名前・読み・意味で絞り込む（例: カーソル / 描く / Cursor）">'
+             u'<div class="nav"><span id="cnt"></span> ')
+    for (s, _d) in jun:
+        if s in kazoe:
+            h.append(u'<a href="#s_%s">%s(%d)</a>' % (_esc(s), _esc(s), kazoe[s]))
+    if michumei:
+        h.append(u'<a href="#s_goi">語彙表に無い語(%d)</a>' % len(michumei))
+    h.append(u'<a href="#s_code">本文</a></div></div>')
+
+    for (shurui, annai) in jun:
+        taisho = sorted([n for n in kekka if kekka[n][0] == shurui])
+        if not taisho:
+            continue
+        h.append(u'<h2 id="s_%s"><span class="n">%s</span> %s</h2>' % (
+            _esc(shurui), _esc(shurui), len(taisho)))
+        h.append(u'<p class="guide">%s</p>' % _esc(annai))
+        if shurui == u"メンバー":
+            matome = {}
+            for n in taisho:
+                matome.setdefault(kekka[n][1], []).append(n)
+            dokuji = sorted([m for m in matome if m not in _PY_MEMBER])
+            hyoujun = sorted([m for m in matome if m in _PY_MEMBER])
+            for mem in dokuji:
+                zenbu = sorted(matome[mem],
+                               key=lambda x: (0 if u"." in x else 1, -len(shutsugen[x])))
+                for x in zenbu[:3]:
+                    h.append(_html_item(x, kekka[x], shutsugen, daitu, gyou_moto,
+                                        True, mem))
+            if hyoujun:
+                h.append(u'<p class="none">Pythonの標準の型のメソッド（調べる必要はほぼ無い）: '
+                         u'%s</p>' % _esc(u", ".join(hyoujun)))
+            continue
+        if shurui == u"不明" and not kuwashiku:
+            mijikai = [n for n in taisho if len(n) <= 2]
+            taisho = [n for n in taisho if len(n) > 2]
+            if mijikai:
+                h.append(u'<p class="none">1〜2文字の未解決名 %d 個'
+                         u'（短縮版のローカル変数とみられる）: %s</p>'
+                         % (len(mijikai), _esc(u", ".join(mijikai))))
+        for n in taisho:
+            h.append(_html_item(n, kekka[n], shutsugen, daitu, gyou_moto,
+                                shurui in (u"不明", u"途中まで")))
+
+    if michumei:
+        h.append(u'<h2 id="s_goi"><span class="n">語彙表に無い語</span> %d</h2>'
+                 % len(michumei))
+        h.append(u'<div class="box"><b>読みは綴りからの推定なので外れることがあります。'
+                 u'意味は推定しません（出しません）。</b><br>'
+                 u'意味を調べて、spotfire_probe.py の _GOI_HYOU に下の行を足すと、'
+                 u'以後は確定値で出ます。</div>')
+        h.append(u'<pre class="src">')
+        for w in sorted(michumei):
+            h.append(_esc(u"%s|%s|＜意味をここに書く＞" % (w, _goi_hiku(w)[0])))
+        h.append(u'</pre>')
+
+    h.append(u'<h2 id="s_code"><span class="n">本文</span> %d 行</h2>' % len(gyou_moto))
+    h.append(u'<p class="guide">上の行番号を押すと、ここの該当行が光ります。</p>')
+    h.append(u'<pre id="code">')
+    for i, g in enumerate(gyou_moto):
+        h.append(u'<span id="L%d"><span class="ln">%5d </span>%s</span>'
+                 % (i + 1, i + 1, _esc(g)))
+    h.append(u'</pre>')
+    h.append(u'<script>%s</script></div></body></html>' % _JS)
+
+    honbun = u"\n".join(h)
+    try:
+        w = codecs.open(dest, "w", "utf-8")
+        w.write(honbun)
+        w.close()
+    except Exception, err:
+        print u"書けない:", err
+        return None
+    print u"書き出した: %s" % dest
+    print u"  名前 %d 個 / 延べ %d 箇所 / 本文 %d 行" % (
+        len(kekka), sum([len(v) for v in shutsugen.values()]), len(gyou_moto))
+    if michumei:
+        print u"  語彙表に無い語 %d 個（HTMLの末尾に、貼れる形で出してある）" % len(michumei)
+    return dest
 
 
 # ================================================================================
@@ -1579,6 +1899,16 @@ SHIRABETAI = u'''
 
 # ■ 使い方その2 ─ ファイルを指すだけ（コピペ不要。こちらが本命）
 # yomu_file(ur"C:\Users\＜自分＞\Desktop\spc_report_min2_weekly.py")
+
+
+# ■ 使い方その3 ─ 結果をHTMLにする（人に渡すならこれ）
+#   調べたファイルと同じ場所に ＜元の名前＞_調査.html ができる。
+#   絞り込みの検索欄と、行番号から本文へ飛ぶリンクが付いている。
+# yomu_html(ur"C:\Users\＜自分＞\Desktop\spc_report_min2_weekly.py")
+# yomu_html(ur"C:\...\元.py", ur"C:\Users\＜自分＞\Desktop\調査結果.html")
+
+# ■ 名前1つだけ調べる
+# yomi("CurrentValue")        # 読みと意味。語彙表に無い語も出る
 
 
 # --- DXPの現況を一通り見る（引き継いだ直後に1回）--------------------------------
