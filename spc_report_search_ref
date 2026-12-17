@@ -25,8 +25,12 @@
 #          バージョンが2.7に固定されているので、載っている記法は必ず動く
 #
 #     ② Windowsの部品（.NET）       Bitmap / StreamWriter / DateTime / MailMessage
-#        → Microsoft Learn。ページ右上のバージョンを「.NET Framework 4.8」に固定する
-#          固定しないと、この環境に存在しないメソッドが混ざって表示される
+#        → Microsoft Learn。URLは型名から機械的に作れる（検索しなくてよい）
+#          完全型名を小文字にして ?view=netframework-4.8 を付けるだけ
+#            System.Net.Mail.MailMessage
+#            → learn.microsoft.com/ja-jp/dotnet/api/system.net.mail.mailmessage
+#              ?view=netframework-4.8
+#          ?view= を省くと、この環境に存在しないメソッドが混ざって表示される
 #
 #     ③ Spotfire独自               Document.Properties / DataValueCursor / Trellis
 #        → 下の url() が出すページ。解説書は和書・洋書とも存在しない
@@ -52,6 +56,57 @@
 
 DOC = ("https://docs.tibco.com/pub/doc_remote/sfire_dev/area/doc/api/"
        "TIB_sfire-analyst_api/html/")
+
+MSDOC = u"https://learn.microsoft.com/ja-jp/dotnet/api/"
+NETFW = u"netframework-4.8"   # ②のURLに付けるバージョン。dotnet_ban() で実機を確認できる
+
+
+def _ms_url_mojiretsu(mei, member=None, shurui=u"T"):
+    u"""Microsoft Learn のURLを型名から機械的に作る。検索する必要はない。
+
+    規則（実在ページで確認済み）:
+      ・完全型名を全部小文字にする。ドットはそのまま
+      ・ジェネリックの ` を - に替える     List`1        → list-1
+      ・入れ子の型の + を . に替える       Outer+Inner   → outer.inner
+      ・?view=netframework-4.8 を付けてバージョンを固定する
+          System.Net.Mail.MailMessage
+          → .../dotnet/api/system.net.mail.mailmessage?view=netframework-4.8
+      ・メンバーは末尾にドットで足す（小文字）
+          → .../dotnet/api/system.drawing.graphics.fromimage?view=netframework-4.8
+      ・コンストラクタは .-ctor
+          → .../dotnet/api/system.net.mail.mailmessage.-ctor?view=netframework-4.8
+      ・名前空間のページは末尾の型名を落とすだけ
+          → .../dotnet/api/system.net.mail?view=netframework-4.8
+      ・ja-jp の部分は en-us などに差し替え可。日本語訳が変で読みにくいときに使う
+    """
+    pasu = mei.replace(u"`", u"-").replace(u"+", u".").lower()
+    if shurui == u"N":
+        if u"." in pasu:
+            pasu = pasu.rsplit(u".", 1)[0]
+    elif member:
+        pasu = pasu + u"." + member.lower()
+    return MSDOC + pasu + u"?view=" + NETFW
+
+
+def dotnet_ban():
+    u"""この環境の .NET のバージョンを出す。URLの ?view= を何にすべきかの根拠。
+    NETFW の値を信じるのではなく、実機に聞いて確かめるための関数。"""
+    print u"=" * 70
+    try:
+        from System.Runtime.InteropServices import RuntimeInformation
+        print u"  FrameworkDescription : %s" % RuntimeInformation.FrameworkDescription
+        print u"    ↑ これが「.NET Framework 4.8.xxxx」なら NETFW は netframework-4.8 でよい"
+    except:
+        print u"  RuntimeInformation が使えない（.NET Framework 4.7.1 より前の可能性）"
+    try:
+        from System import Environment
+        print u"  Environment.Version  : %s" % Environment.Version
+        print u"    ↑ 4.x は全部 4.0.30319 と出る。細かい版はこれでは分からない"
+    except:
+        pass
+    print u"  いま NETFW に入っている値: %s" % NETFW
+    print u"  食い違っていたら、このファイル上部の NETFW を書き換える"
+    print u"=" * 70
 
 
 def _netmei(obj):
@@ -94,6 +149,13 @@ def url(obj_or_name, shurui="T"):
         mei = atama
         if suuji:
             arity = u"_" + suuji
+    if not mei.startswith(u"Spotfire"):
+        # ② .NETの部品。行き先は Microsoft Learn で、規則が別
+        zen = mei + (u"`" + arity[1:] if arity else u"")
+        kekka = _ms_url_mojiretsu(zen, None, u"N" if shurui == "N" else u"T")
+        print kekka
+        print u"  ※ 404 のときは ?view= を外す（そのバージョンに無い＝この環境でも使えない合図）"
+        return kekka
     pasu = mei.replace(u".", u"_") + arity
     if shurui == "N":
         kekka = DOC + u"N_" + pasu + u".htm"
@@ -370,8 +432,9 @@ def _kaiketsu(namae):
             except:
                 netto = None
         if netto:
-            shurui = u"Spotfire" if netto.startswith(u"Spotfire") else u".NET"
-            return (shurui, netto, _url_mojiretsu(netto))
+            if netto.startswith(u"Spotfire"):
+                return (u"Spotfire", netto, _url_mojiretsu(netto))
+            return (u".NET", netto, _ms_url_mojiretsu(netto))
         return (u"Python", namae, u"Python 2.7 のドキュメント（型: %s）" % type(obj).__name__)
 
     # 2. 予約語
@@ -394,16 +457,18 @@ def _kaiketsu(namae):
             mod = __import__(kuukan, globals(), locals(), [atama])
             if hasattr(mod, atama):
                 zenmei = kuukan + u"." + atama
-                ato_mem = u""
-                if len(bubun) > 1:
-                    # Document.Properties のような形。クラスのページに行き、その中の
-                    # メンバー（.Properties）を探す。クラスのページに一覧が載っている。
-                    ato_mem = u"  ＜そのページの中で .%s を探す＞" % u".".join(bubun[1:])
+                mem = u".".join(bubun[1:]) if len(bubun) > 1 else None
                 if kuukan.startswith(u"Spotfire"):
-                    return (u"Spotfire", zenmei, _url_mojiretsu(zenmei) + ato_mem)
-                return (u".NET", zenmei,
-                        u'Microsoft Learn で "%s" を検索（バージョンは .NET Framework 4.8 に固定）%s'
-                        % (zenmei, ato_mem))
+                    # Spotfire側はメンバー専用URLの綴りが一定しないので、クラスのページに
+                    # 行って、その中の該当メンバーを探す方が確実。
+                    ato = u"  ＜そのページの中で .%s を探す＞" % mem if mem else u""
+                    return (u"Spotfire", zenmei, _url_mojiretsu(zenmei) + ato)
+                # ②はメンバーまでURLに書ける。1つなら直接、複数段なら型のページまで
+                if mem and u"." not in mem:
+                    return (u".NET", zenmei + u"." + mem,
+                            _ms_url_mojiretsu(zenmei, mem))
+                ato = u"  ＜そのページの中で .%s を探す＞" % mem if mem else u""
+                return (u".NET", zenmei, _ms_url_mojiretsu(zenmei) + ato)
         except:
             continue
 
@@ -694,7 +759,8 @@ def yomu(code, kuwashiku=False):
            u"Python文法", u"途中まで", u"不明"]
     annai = {
         u"Spotfire":       u"Spotfire独自 ─ 下のURLが唯一の情報源。解説書は存在しない",
-        u".NET":           u"Windowsの部品 ─ Microsoft Learn。必ず 4.8 に固定して見る",
+        u".NET":           (u"Windowsの部品 ─ 下のURLがそのページ。"
+                            u"404 のときは ?view= を外すか、末尾の .メンバー名 を落として型のページへ"),
         u"メンバー":       u"このコードが触っているメンバー。受け手の型が分かれば調べられる",
         u"Python組み込み": u"Pythonの組み込み ─ 2.7 のドキュメントで確定",
         u"Python":         u"Pythonのオブジェクト",
@@ -880,6 +946,9 @@ SHIRABETAI = u'''
 # url(Document.Properties)                  # クラスのページ
 # url(Document.Properties, "Methods")       # メソッド一覧だけ
 # url("Spotfire.Dxp.Application.Visuals", "N")   # 名前空間（何があるか眺める）
+# url(ca)                                   # .NET側は自動で Microsoft Learn のURLになる
+# url("System.Drawing.Bitmap")              # 型名を直接渡してもよい
+# dotnet_ban()                              # この環境の .NET の版。?view= の根拠を実機で確認
 
 # --- トレリスの確認（この関数だけ表示ページが一時的に動く）-----------------------
 # trellis(u"＜グラフ名＞")
