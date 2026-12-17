@@ -52,6 +52,10 @@
 #     graph()               全ページ・全ビジュアルのタイトル（グラフ名の確認）
 #     trellis("グラフ名")    トレリスのページ数と、取れればページ名
 #   ★ yomu_html(パス)       調べた結果を1枚のHTMLにして書き出す
+#   ★ scripts()             この文書に登録されているスクリプトの一覧
+#   ★ yomu_script("名前")   DXP内のスクリプトを名前で指定して調べる
+#   ★ yomu_script_html("名前") 同上。結果をHTMLに書き出す
+#     script_code("名前")   中身のコードそのものを取り出す
 #     yomi("名前")          その名前の読みと意味だけを出す
 #     dotnet_ban()          この環境の .NET の版
 #     ima()                 スクリプトから見えている名前の一覧
@@ -1721,6 +1725,7 @@ def yomu_html(pasu, dest=None, kuwashiku=False):
         yomu_html(ur"C:\\Users\\＜自分＞\\Desktop\\spc_report_min2_weekly.py")
 
     dest を省くと、調べたファイルと同じ場所に ＜元の名前＞_調査.html を作る。
+    DXPに登録されたスクリプトを名前で調べるなら yomu_script_html() の方を使う。
     """
     import codecs
     import os
@@ -1732,11 +1737,17 @@ def yomu_html(pasu, dest=None, kuwashiku=False):
         print u"読めない:", err
         print u'→ パスを ur"..." で囲む（円記号はそのままでよい）'
         return None
-
     if dest is None:
         moto, _e = os.path.splitext(pasu)
         dest = moto + u"_調査.html"
+    return _yomu_html_code(code, dest, os.path.basename(pasu), kuwashiku, pasu)
 
+
+def _yomu_html_code(code, dest, midashi, kuwashiku=False, moto=None):
+    u"""コードそのものを受け取って、HTMLを書き出す本体。
+    ファイルから読んだ場合（yomu_html）も、DXPから取った場合（yomu_script_html）も
+    ここに合流する。midashi は見出しに出す名前、moto は出どころの説明。"""
+    import codecs
     shutsugen, daitu, gyou_moto, kekka, mae_dot = _shuukei(code)
     michumei = set()
     for n in kekka:
@@ -1762,12 +1773,13 @@ def yomu_html(pasu, dest=None, kuwashiku=False):
     h = []
     h.append(u'<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">')
     h.append(u'<meta name="viewport" content="width=device-width,initial-scale=1">')
-    h.append(u'<title>調査: %s</title>' % _esc(os.path.basename(pasu)))
+    h.append(u'<title>調査: %s</title>' % _esc(midashi))
     h.append(u'<style>%s</style></head><body><div class="wrap">' % _CSS)
-    h.append(u'<h1>%s ─ 名前の調査</h1>' % _esc(os.path.basename(pasu)))
+    h.append(u'<h1>%s ─ 名前の調査</h1>' % _esc(midashi))
     h.append(u'<p class="sub">%s<br>'
-             u'spotfire_probe.py / yomu_html() が自動生成。'
-             u'行番号を押すと、下の本文のその行に飛びます。</p>' % _esc(pasu))
+             u'spotfire_probe.py が自動生成。'
+             u'行番号を押すと、下の本文のその行に飛びます。</p>'
+             % _esc(moto if moto else u"DXPに登録されたスクリプトから取得"))
     h.append(u'<div class="tot">名前 <b>%d</b> 個 ／ 延べ <b>%d</b> 箇所 ／ 全 <b>%d</b> 行'
              u'<br>内訳: %s</div>' % (
                  len(kekka), sum([len(v) for v in shutsugen.values()]), len(gyou_moto),
@@ -1855,6 +1867,257 @@ def yomu_html(pasu, dest=None, kuwashiku=False):
 
 
 # ================================================================================
+#  DXPに登録されているスクリプトを、名前を指定して調べる
+#
+#    scripts()                        この文書に入っているスクリプトの一覧
+#    yomu_script(u"＜名前＞")          そのスクリプトを調べて画面に出す
+#    yomu_script_html(u"＜名前＞")     そのスクリプトを調べてHTMLに書き出す
+#    script_code(u"＜名前＞")          中身のコードそのものを取り出す
+#
+#  ファイルを探してこなくてよいのが利点。DXPを開いた人が、その場で中身を見られる。
+#
+#  取り出し方は1つに決め打ちせず、効く順に試して「経路A」「経路B」と出す。
+#  本体スクリプトの項目一覧取得と同じ考え方で、バージョンが変わっても
+#  どこかが通れば動き、全部外れたらその事実がログに残る。
+#
+#  公式ドキュメント（12.0 対応を確認済み）
+#    Document.ScriptManager
+#      .../html/P_Spotfire_Dxp_Application_Document_ScriptManager.htm
+#    ScriptManager.TryGetScript(名前, out ScriptDefinition)
+#      .../html/M_Spotfire_Dxp_Application_Scripting_ScriptManager_TryGetScript.htm
+#    ScriptManager.GetAllScriptsWithName(名前) → IEnumerable<ScriptDefinition>
+#      .../html/M_Spotfire_Dxp_Application_Scripting_ScriptManager_GetAllScriptsWithName.htm
+#    ScriptDefinition（Name / Description / Language / ScriptCode）
+#      .../html/T_Spotfire_Dxp_Application_Scripting_ScriptDefinition.htm
+#    ※ GetScripts() は 7.9 までのページにしか載っていない。あれば使う、無ければ別経路。
+# ================================================================================
+
+
+def _script_manager():
+    u"""この文書のスクリプト管理役を取る。取れなければ None。"""
+    try:
+        return Document.ScriptManager
+    except Exception, err:
+        print u"  Document.ScriptManager が取れない: %s" % err
+        print u"  → Spotfireのスクリプト窓から実行していない可能性がある"
+        return None
+
+
+def _sd_json(sd):
+    u"""ScriptDefinition から、分かるものだけ拾う。
+    プロパティ名はバージョンで変わり得るので、無ければ黙って飛ばす。"""
+    d = {}
+    for (kagi, mei) in ((u"名前", u"Name"), (u"説明", u"Description"),
+                        (u"言語", u"Language"), (u"コード", u"ScriptCode")):
+        try:
+            d[kagi] = getattr(sd, mei)
+        except:
+            d[kagi] = None
+    try:
+        d[u"引数"] = [p.Name for p in sd.Parameters]
+    except:
+        d[u"引数"] = []
+    return d
+
+
+def _script_ichiran():
+    u"""登録スクリプトを黙って集める。戻り値は (一覧, 通った経路)。"""
+    sm = _script_manager()
+    if sm is None:
+        return ([], None)
+    # 経路A: GetScripts()（古い版のドキュメントにある。あれば一番楽）
+    try:
+        ichiran = [sd for sd in sm.GetScripts()]
+        if ichiran:
+            return (ichiran, u"経路A GetScripts()")
+    except:
+        pass
+    # 経路B: 管理役の持ち物から、列挙できそうなものを総当たりで探す
+    for mei in dir(sm):
+        if mei.startswith(u"_") or u"Script" not in mei:
+            continue
+        try:
+            mono = getattr(sm, mei)
+            if callable(mono):
+                mono = mono()
+            shiro = [sd for sd in mono
+                     if hasattr(sd, u"ScriptCode") or hasattr(sd, u"Name")]
+            if shiro:
+                return (shiro, u"経路B %s" % mei)
+        except:
+            continue
+    return ([], None)
+
+
+def scripts(kuwashiku=False):
+    u"""この文書に登録されているスクリプトを一覧する。
+
+    名前が分からないと yomu_script() が呼べないので、まずこれを実行する。
+    """
+    ichiran, keiro = _script_ichiran()
+    print u"=" * 78
+    if not ichiran:
+        print u"  スクリプトの一覧が取れなかった。"
+        print u"  → Spotfireの［ツール］→［スクリプトの編集］で名前を見て、"
+        print u"     yomu_script(u\"その名前\") に直接渡す（名前さえ分かれば動く）"
+        print u"  → 管理役が何を持っているかは shirabe(Document.ScriptManager) で見られる"
+        print u"=" * 78
+        return []
+    print u"  登録スクリプト %d 件（%s）" % (len(ichiran), keiro)
+    print u"=" * 78
+    kazu = {}
+    for sd in ichiran:
+        d = _sd_json(sd)
+        mei = d[u"名前"] or u"＜名前なし＞"
+        kazu[mei] = kazu.get(mei, 0) + 1
+    for sd in ichiran:
+        d = _sd_json(sd)
+        code = d[u"コード"] or u""
+        mei = d[u"名前"] or u"＜名前なし＞"
+        onaji = u"   ※同名が%d件ある（番号で選ぶ）" % kazu[mei] if kazu[mei] > 1 else u""
+        print u"  ● %s%s" % (mei, onaji)
+        print u"      言語: %s   行数: %d   文字数: %d   引数: %s" % (
+            d[u"言語"], len(code.split(u"\n")), len(code),
+            u", ".join(d[u"引数"]) if d[u"引数"] else u"なし")
+        if d[u"説明"]:
+            print u"      説明: %s" % d[u"説明"]
+        if kuwashiku and code:
+            for g in [x for x in code.split(u"\n") if x.strip()][:3]:
+                print u"      | %s" % g[:70]
+    print u"=" * 78
+    print u"  調べるには  yomu_script(u\"名前\")  または  yomu_script_html(u\"名前\")"
+    return ichiran
+
+
+def script_code(mei, bangou=0):
+    u"""名前を指定して、スクリプトの中身（コード）を取り出す。
+
+    同じ名前のスクリプトが複数あることがある（だから GetAllScriptsWithName が
+    用意されている）。その場合は bangou で何番目かを選ぶ。
+
+    経路は効く順に試し、「使える経路が1つ見つかった時点で」止める。
+    見つかった経路が「無い」と答えたなら、それは本当に無いということなので、
+    別経路でしつこく探しに行かない（エラー表示で画面を埋めないため）。
+    """
+    sm = _script_manager()
+    if sm is None:
+        return None
+    kouho = []
+    keiro = None
+
+    # 経路A: GetAllScriptsWithName（12.0 対応が明記されている。同名も全部取れる）
+    try:
+        kouho = [sd for sd in sm.GetAllScriptsWithName(mei)]
+        keiro = u"経路A GetAllScriptsWithName"
+    except Exception, err:
+        print u"  経路A GetAllScriptsWithName 不可: %s" % err
+
+    # 経路B: TryGetScript（out引数。IronPythonでは戻り値がタプルになる）
+    if keiro is None:
+        try:
+            kekka = sm.TryGetScript(mei)
+            if isinstance(kekka, tuple):
+                keiro = u"経路B TryGetScript"
+                if kekka[0] and kekka[1] is not None:
+                    kouho = [kekka[1]]
+        except Exception, err:
+            print u"  経路B TryGetScript（タプル）不可: %s" % err
+
+    # 経路C: TryGetScript に clr.Reference を渡す書き方
+    if keiro is None:
+        try:
+            import clr
+            from Spotfire.Dxp.Application.Scripting import ScriptDefinition
+            hako = clr.Reference[ScriptDefinition]()
+            atari = sm.TryGetScript(mei, hako)
+            keiro = u"経路C TryGetScript+clr.Reference"
+            if atari:
+                kouho = [hako.Value]
+        except Exception, err:
+            print u"  経路C TryGetScript（clr.Reference）不可: %s" % err
+
+    # 経路D: 一覧を取って名前で突き合わせる
+    if keiro is None:
+        ichiran, _k = _script_ichiran()
+        kouho = []
+        for sd in ichiran:
+            try:
+                if sd.Name == mei:
+                    kouho.append(sd)
+            except:
+                continue
+        keiro = u"経路D 一覧から突き合わせ"
+
+    if not kouho:
+        print u"  「%s」という名前のスクリプトは無い（%s で確認）" % (mei, keiro)
+        print u"  → scripts() で登録名を確認する（全角半角・空白の違いに注意）"
+        return None
+    if len(kouho) > 1:
+        print u"  同名のスクリプトが %d 件ある。%d 番目を使う" % (len(kouho), bangou)
+        print u"  （別のものは script_code(u\"%s\", 1) のように番号で指定）" % mei
+    sd = kouho[min(bangou, len(kouho) - 1)]
+    d = _sd_json(sd)
+    code = d[u"コード"]
+    if code is None:
+        print u"  見つかったが ScriptCode が読めない（プロパティ名が違う版の可能性）"
+        print u"  → shirabe(そのScriptDefinition) で持ち物を確認する"
+        return None
+    print u"  取得: %s （%s / %d 行 / %d 文字）" % (
+        mei, keiro, len(code.split(u"\n")), len(code))
+    return code
+
+
+def yomu_script(mei, kuwashiku=False, bangou=0):
+    u"""DXPに登録されたスクリプトを、名前を指定して調べて画面に出す。
+
+        yomu_script(u"週次NG率レポート")
+    """
+    code = script_code(mei, bangou)
+    if code is None:
+        return None
+    print u"スクリプト: %s （%d 行）" % (mei, len(code.split(u"\n")))
+    kekka = yomu(code, kuwashiku)
+    print u"※ HTMLにするなら yomu_script_html(u\"%s\")" % mei
+    return kekka
+
+
+def _fairu_mei_ni_suru(mei):
+    u"""スクリプト名をファイル名に使える形にする。
+    記号はデスクトップアプリ側で化けることがあるので落とす。"""
+    yoi = []
+    for moji in mei:
+        if moji.isalnum() or moji in u" _-" or ord(moji) > 0x2000:
+            yoi.append(moji)
+        else:
+            yoi.append(u"_")
+    namae = u"".join(yoi).strip()
+    return namae if namae else u"script"
+
+
+def yomu_script_html(mei, dest=None, kuwashiku=False, bangou=0):
+    u"""DXPに登録されたスクリプトを調べて、HTMLに書き出す。
+
+        yomu_script_html(u"週次NG率レポート")
+          → デスクトップに ＜名前＞_調査.html ができる
+
+        yomu_script_html(u"週次NG率レポート", ur"C:\\共有\\調査.html")
+    """
+    code = script_code(mei, bangou)
+    if code is None:
+        return None
+    if dest is None:
+        try:
+            from System import Environment
+            tsukue = Environment.GetFolderPath(Environment.SpecialFolder.Desktop)
+        except:
+            import os
+            tsukue = os.path.expanduser(u"~")
+        import os
+        dest = os.path.join(tsukue, _fairu_mei_ni_suru(mei) + u"_調査.html")
+    return _yomu_html_code(code, dest, mei, kuwashiku)
+
+
+# ================================================================================
 #  実行したら何が起きるかを、事前に確かめる手順（本体スクリプト側）
 #
 #  本体 spc_report_min2_weekly.py は、設定フラグで副作用を1つずつ切れる。
@@ -1906,6 +2169,15 @@ SHIRABETAI = u'''
 #   絞り込みの検索欄と、行番号から本文へ飛ぶリンクが付いている。
 # yomu_html(ur"C:\Users\＜自分＞\Desktop\spc_report_min2_weekly.py")
 # yomu_html(ur"C:\...\元.py", ur"C:\Users\＜自分＞\Desktop\調査結果.html")
+
+# ■ 使い方その4 ─ DXPに登録されたスクリプトを、名前で指定して調べる
+#   ファイルを探してこなくてよい。まず一覧を見て、名前を確かめてから渡す。
+# scripts()                              # 登録スクリプトの一覧（名前・行数・引数）
+# scripts(True)                          # 先頭3行も出す
+# yomu_script(u"＜スクリプト名＞")         # 画面に出す
+# yomu_script_html(u"＜スクリプト名＞")    # デスクトップにHTMLで書き出す
+# script_code(u"＜スクリプト名＞")         # 中身のコードそのものを取り出す
+
 
 # ■ 名前1つだけ調べる
 # yomi("CurrentValue")        # 読みと意味。語彙表に無い語も出る
