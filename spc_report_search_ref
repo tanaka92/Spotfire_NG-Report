@@ -2,8 +2,13 @@
 # ================================================================================
 #  Spotfire 調査ツールキット  spotfire_probe.py
 #
-#  使い方：Spotfireのスクリプトエディタに丸ごと貼って実行する。
-#          実行後、下の関数が使えるようになる（同じスクリプト窓内で）。
+#  使い方：Spotfireのスクリプトエディタに丸ごと貼り、
+#          ★このファイルの一番下の「作業欄」に調べたいことを書いてから、全体を実行する。
+#
+#          ここが要注意：Spotfireのスクリプトは実行のたびに真っさらな状態から始まる。
+#          貼って実行しただけでは、関数が定義されて、その実行の終わりに消えるだけ。
+#          別のスクリプトから shirabe() を呼んでも「名前が無い」と言われる。
+#          必ず「定義（このファイル）＋呼び出し（作業欄）」を1本にして実行すること。
 #
 #          trellis() を除き、すべて読み取り専用。文書の値は書き換えない。
 #          trellis() だけは表示ページを送って名前を読むため、一時的に画面が動く。
@@ -29,7 +34,9 @@
 #     どの世界か分からないときは、そのオブジェクトを shirabe() に渡せば
 #     .NET型名が出るかどうかで ②③ と ① が判別できる。
 #
-#  ■ 関数一覧
+#  ■ 関数一覧（★が主な使い方。1つずつ呼ばなくてよい）
+#   ★ yomu(u'''コード''')    貼ったコードに出てくる名前を全部調べて分類する
+#   ★ yomu_file("パス")      .pyファイルを読んで同じことをする（コピペ不要）
 #     shirabe(obj)          持ち物を一覧（プロパティ／メソッド）＋ドキュメントURL
 #     shirabe(obj, "page")  名前に page を含むものだけ絞り込み
 #     nakami(obj, "名前")   メンバーを1つ取り出して型と値を見る
@@ -279,6 +286,219 @@ def ima():
 
 
 # ================================================================================
+#  コードを丸ごと渡して、出てくる名前を全部調べる
+#    yomu(u'''...コードを貼る...''')        貼ったコードを調べる
+#    yomu_file(ur"C:\\...\\xxx.py")          .pyファイルを読んで調べる
+#  1つずつ呼び出さなくてよい。これが主な使い方。
+# ================================================================================
+
+import re
+
+# 不明な名前を探しに行く名前空間。ここを増やせば守備範囲が広がる。
+# ハードコードした「名前の一覧」ではなく、実際にimportして存在を確かめるので、
+# バージョンが変わっても結果はそのバージョンの真実になる。
+SAGASU = [u"System", u"System.Drawing", u"System.Drawing.Imaging",
+          u"System.IO", u"System.IO.Compression", u"System.Text",
+          u"System.Threading", u"System.Net.Mail", u"System.Net.Mime",
+          u"Spotfire.Dxp.Data", u"Spotfire.Dxp.Application",
+          u"Spotfire.Dxp.Application.Visuals", u"Spotfire.Dxp.Application.Filters",
+          u"Spotfire.Dxp.Framework.DocumentModel"]
+
+_PY_YOYAKU = set((u"and as assert break class continue def del elif else except exec "
+                  u"finally for from global if import in is lambda not or pass print "
+                  u"raise return try while with yield None True False self").split())
+
+_NAMAE_PAT = re.compile(ur"[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*")
+
+
+def _moji_to_comment_nozoku(code):
+    u"""文字列リテラルとコメントを取り除く。
+    中の日本語・HTML・URLを名前と誤認しないため。これをやらないと報告が使い物にならない。"""
+    code = re.sub(ur'(?s)[uUrR]*"""(?:.|\n)*?"""', u" ", code)
+    code = re.sub(ur"(?s)[uUrR]*'''(?:.|\n)*?'''", u" ", code)
+    code = re.sub(ur'[uUrR]*"(?:[^"\\\n]|\\.)*"', u" ", code)
+    code = re.sub(ur"[uUrR]*'(?:[^'\\\n]|\\.)*'", u" ", code)
+    code = re.sub(ur"#[^\n]*", u" ", code)
+    return code
+
+
+def _kaiketsu(namae):
+    u"""名前を1つ解決する。戻り値は (分類, 完全名, URLまたは案内)。
+
+    解決の順序 ─ 上から順に試し、最初に当たったものを採る。
+      1. いま見えている名前から辿る（最も確実。実物に聞いている）
+      2. Pythonの予約語か
+      3. Pythonの組み込みか
+      4. SAGASU の名前空間を実際にimportして探す
+      5. どれでもない → ローカル変数か、綴り間違い
+    """
+    bubun = namae.split(u".")
+    atama = bubun[0]
+
+    # 1. いま見えている名前から辿る
+    obj = globals().get(atama, None)
+    if obj is not None:
+        ima_made = atama
+        for tsugi in bubun[1:]:
+            try:
+                obj = getattr(obj, tsugi)
+                ima_made = ima_made + u"." + tsugi
+            except:
+                return (u"途中まで", ima_made,
+                        u"%s までは辿れるが、その先の %s が無い" % (ima_made, tsugi))
+        netto = _netmei(obj)
+        if netto is None:
+            try:
+                import clr
+                netto = clr.GetClrType(obj).FullName     # クラスそのものを渡された場合
+            except:
+                netto = None
+        if netto:
+            shurui = u"Spotfire" if netto.startswith(u"Spotfire") else u".NET"
+            return (shurui, netto, _url_mojiretsu(netto))
+        return (u"Python", namae, u"Python 2.7 のドキュメント（型: %s）" % type(obj).__name__)
+
+    # 2. 予約語
+    if atama in _PY_YOYAKU:
+        return (u"Python文法", atama,
+                u"https://docs.python.org/ja/2.7/reference/index.html")
+
+    # 3. 組み込み
+    try:
+        import __builtin__
+        if hasattr(__builtin__, atama):
+            return (u"Python組み込み", atama,
+                    u"https://docs.python.org/ja/2.7/library/functions.html#" + atama)
+    except:
+        pass
+
+    # 4. 名前空間を実際にimportして探す
+    for kuukan in SAGASU:
+        try:
+            mod = __import__(kuukan, globals(), locals(), [atama])
+            if hasattr(mod, atama):
+                zenmei = kuukan + u"." + atama
+                if kuukan.startswith(u"Spotfire"):
+                    return (u"Spotfire", zenmei, _url_mojiretsu(zenmei))
+                return (u".NET", zenmei,
+                        u'Microsoft Learn で "%s" を検索（バージョンは .NET Framework 4.8 に固定）'
+                        % zenmei)
+        except:
+            continue
+
+    # 5. 受け手が解決できないが、メンバー名は分かる（bf.Render など）
+    #    このコードで最も知りたいAPI呼び出しは、たいていここに来る。
+    #    受け手は本体スクリプトのローカル変数なので、この実行からは見えない。
+    if u"." in namae:
+        return (u"メンバー", bubun[-1],
+                u"受け手 %s の型が分かれば調べられる。shirabe(%s) で確認" % (atama, atama))
+
+    return (u"不明", namae, u"この実行では未定義。本体のローカル変数か、綴り間違い")
+
+
+# Pythonの標準の型が持つメンバー名。ハードコードせず、その場で集める。
+_PY_MEMBER = set()
+for _kata in (u"", [], {}, set(), (), 0, 0.0):
+    for _mem in dir(_kata):
+        if not _mem.startswith("_"):
+            _PY_MEMBER.add(_mem)
+
+
+def _url_mojiretsu(mei, shurui=u"T"):
+    u"""型名からドキュメントURLを作る（表示せずに文字列で返す版）。"""
+    arity = u""
+    if u"`" in mei:
+        mei, ato = mei.split(u"`", 1)
+        suuji = u""
+        for moji in ato:
+            if moji.isdigit():
+                suuji += moji
+            else:
+                break
+        if suuji:
+            arity = u"_" + suuji
+    return DOC + shurui + u"_" + mei.replace(u".", u"_") + arity + u".htm"
+
+
+def yomu(code, kuwashiku=False):
+    u"""コードを丸ごと渡すと、出てくる名前を全部調べて分類して出す。
+
+    code      : 調べたいコードの文字列。u'''...''' で囲んで貼る
+    kuwashiku : True にすると、1〜2文字の未解決名（短縮版のローカル変数）も全部出す。
+                既定では件数だけにまとめる（出すと数百行になるため）
+    """
+    honbun = _moji_to_comment_nozoku(code)
+    mitsuketa = []
+    for m in _NAMAE_PAT.finditer(honbun):
+        n = m.group(0)
+        if n not in mitsuketa:
+            mitsuketa.append(n)
+
+    kekka = {}
+    for n in mitsuketa:
+        kekka[n] = _kaiketsu(n)
+
+    jun = [u"Spotfire", u".NET", u"メンバー", u"Python組み込み", u"Python",
+           u"Python文法", u"途中まで", u"不明"]
+    annai = {
+        u"Spotfire":       u"Spotfire独自 ─ 下のURLが唯一の情報源。解説書は存在しない",
+        u".NET":           u"Windowsの部品 ─ Microsoft Learn。必ず 4.8 に固定して見る",
+        u"メンバー":       u"このコードが触っているメンバー。受け手の型が分かれば調べられる",
+        u"Python組み込み": u"Pythonの組み込み ─ 2.7 のドキュメントで確定",
+        u"Python":         u"Pythonのオブジェクト",
+        u"Python文法":     u"Pythonの文法",
+        u"途中まで":       u"途中までしか辿れない ─ 綴りかバージョン違いの疑い",
+        u"不明":           u"この実行では解決できない ─ ローカル変数か綴り間違い",
+    }
+
+    print u"=" * 78
+    print u"調査レポート ─ 名前 %d 個" % len(mitsuketa)
+    print u"=" * 78
+    for shurui in jun:
+        taisho = sorted([n for n in mitsuketa if kekka[n][0] == shurui])
+        if not taisho:
+            continue
+        if shurui == u"不明" and not kuwashiku:
+            mijikai = [n for n in taisho if len(n) <= 2]
+            taisho = [n for n in taisho if len(n) > 2]
+            if mijikai:
+                print u"\n【不明・1〜2文字】%d 個 ─ 短縮版のローカル変数とみられる" % len(mijikai)
+                print u"    " + u", ".join(mijikai[:40])
+                if len(mijikai) > 40:
+                    print u"    …ほか %d 個（全部見るなら yomu(code, True)）" % (len(mijikai) - 40)
+            if not taisho:
+                continue
+        print u"\n【%s】%d 個" % (shurui, len(taisho))
+        print u"  " + annai[shurui]
+        for n in taisho:
+            _, zenmei, michi = kekka[n]
+            if zenmei != n:
+                print u"    %-28s %s" % (n, zenmei)
+            else:
+                print u"    %-28s" % n
+            print u"        %s" % michi
+    print u"=" * 78
+    print u"より詳しく見るときは shirabe(そのオブジェクト) / nakami(obj, \"名前\")"
+    return kekka
+
+
+def yomu_file(pasu, kuwashiku=False):
+    u"""UTF-8の.pyファイルを読んで yomu() にかける。コピペ不要。
+    例: yomu_file(ur"C:\\Users\\＜自分＞\\Desktop\\spc_report_min2_weekly.py")"""
+    try:
+        import codecs
+        f = codecs.open(pasu, "r", "utf-8")
+        code = f.read()
+        f.close()
+    except Exception, err:
+        print u"読めない:", err
+        print u"→ パスを ur\"...\" で囲み、円記号はそのままでよい（raw文字列）"
+        return None
+    print u"ファイル: %s （%d 行）" % (pasu, len(code.split(u"\n")))
+    return yomu(code, kuwashiku)
+
+
+# ================================================================================
 #  実行したら何が起きるかを、事前に確かめる手順（本体スクリプト側）
 #
 #  本体 spc_report_min2_weekly.py は、設定フラグで副作用を1つずつ切れる。
@@ -303,7 +523,55 @@ def ima():
 #    FAIL0:                 最初に起きた失敗の中身
 # ================================================================================
 
-print u"spotfire_probe 読み込み完了。"
-print u"まず hyou() / props() / graph() の3つを順に実行すると、"
-print u"このDXPで本体スクリプトが何を見ているかが一通り分かる。"
-print u"知らない名前が出たら shirabe(そのオブジェクト) か url(そのオブジェクト)。"
+# ================================================================================
+#  作業欄 ─ ここに調べたいことを書いて、ファイル全体を実行する
+#
+#  行頭の # を外せばその行が動く。使い終わったら # を戻すか、消してよい。
+#  何も書かずに実行すると、下の案内が出るだけで終わる（それが正常）。
+# ================================================================================
+
+# ■ 使い方その1 ─ 調べたいコードを下に貼るだけ（いちばん楽）
+#   u''' と ''' の間に貼り、yomu(SHIRABETAI) の行頭の # を外して実行する。
+
+SHIRABETAI = u'''
+ここに調べたいコードを貼る。何行でもよい。
+'''
+
+# yomu(SHIRABETAI)              # 出てくる名前を全部調べて分類する
+# yomu(SHIRABETAI, True)        # 1〜2文字の未解決名も省略せず全部出す
+
+
+# ■ 使い方その2 ─ ファイルを指すだけ（コピペ不要。こちらが本命）
+# yomu_file(ur"C:\Users\＜自分＞\Desktop\spc_report_min2_weekly.py")
+
+
+# --- DXPの現況を一通り見る（引き継いだ直後に1回）--------------------------------
+# hyou()      # データテーブルと全列。列のDataTypeが、作るべきカーソルの型を決める
+# props()     # 文書プロパティの名前・型・現在値
+# graph()     # 全ページ・全ビジュアルのタイトル。撮影対象のグラフ名の確認
+
+# --- 1つの名前を深く見る ---------------------------------------------------------
+# shirabe(Document.Properties)              # 持ち物の全一覧＋ドキュメントURL
+# shirabe(Document.Data.Tables["データ"])    # 絞り込みなし
+# shirabe(Document.Data.Tables["データ"], "column")   # 名前に column を含むものだけ
+
+# --- その書き方が使えるか／何が返るか -------------------------------------------
+# aru(Document.Properties, "Item")          # 使えるかどうかだけ True / False
+# nakami(Document.Properties, "Keywords")   # 型と現在の値
+
+# --- ドキュメントのURLを出す -----------------------------------------------------
+# url(Document.Properties)                  # クラスのページ
+# url(Document.Properties, "Methods")       # メソッド一覧だけ
+# url("Spotfire.Dxp.Application.Visuals", "N")   # 名前空間（何があるか眺める）
+
+# --- トレリスの確認（この関数だけ表示ページが一時的に動く）-----------------------
+# trellis(u"＜グラフ名＞")
+
+# --- スクリプトから最初から見えている名前 ----------------------------------------
+# ima()
+
+
+print u"spotfire_probe 定義完了。"
+print u"このファイルの一番下の「作業欄」で、調べたい行の # を外して、もう一度実行する。"
+print u"（関数はこの実行が終わると消える。定義と呼び出しは必ず1本にして流すこと）"
+print u"引き継いだ直後は hyou() / props() / graph() の3行から。"
