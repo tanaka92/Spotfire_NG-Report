@@ -311,14 +311,30 @@ _PY_YOYAKU = set((u"and as assert break class continue def del elif else except 
 _NAMAE_PAT = re.compile(ur"[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*")
 
 
+def _kaigyou_hozon(m):
+    u"""文字列を 0 に置き換える。改行だけは残して行番号を保つ。
+    空白ではなく 0 にするのは、引数の個数を正しく数えるため。
+    AddReference(\"System.IO\") を空白にすると「0引数」と誤って数えてしまう。
+    0 は名前の正規表現（先頭は英字か下線）に当たらないので、名前の誤検出は起きない。"""
+    kazu = m.group(0).count(u"\n")
+    if kazu:
+        return u"\n" * kazu + u"0"
+    return u"0"
+
+
+def _comment_kesu(m):
+    u"""コメントは中身を消すだけ（引数にはならない）。"""
+    return u" "
+
+
 def _moji_to_comment_nozoku(code):
-    u"""文字列リテラルとコメントを取り除く。
+    u"""文字列リテラルとコメントを取り除く。改行だけは残して行番号を保つ。
     中の日本語・HTML・URLを名前と誤認しないため。これをやらないと報告が使い物にならない。"""
-    code = re.sub(ur'(?s)[uUrR]*"""(?:.|\n)*?"""', u" ", code)
-    code = re.sub(ur"(?s)[uUrR]*'''(?:.|\n)*?'''", u" ", code)
-    code = re.sub(ur'[uUrR]*"(?:[^"\\\n]|\\.)*"', u" ", code)
-    code = re.sub(ur"[uUrR]*'(?:[^'\\\n]|\\.)*'", u" ", code)
-    code = re.sub(ur"#[^\n]*", u" ", code)
+    code = re.sub(ur'(?s)[uUrR]*"""(?:.|\n)*?"""', _kaigyou_hozon, code)
+    code = re.sub(ur"(?s)[uUrR]*'''(?:.|\n)*?'''", _kaigyou_hozon, code)
+    code = re.sub(ur'[uUrR]*"(?:[^"\\\n]|\\.)*"', _kaigyou_hozon, code)
+    code = re.sub(ur"[uUrR]*'(?:[^'\\\n]|\\.)*'", _kaigyou_hozon, code)
+    code = re.sub(ur"#[^\n]*", _comment_kesu, code)
     return code
 
 
@@ -378,11 +394,16 @@ def _kaiketsu(namae):
             mod = __import__(kuukan, globals(), locals(), [atama])
             if hasattr(mod, atama):
                 zenmei = kuukan + u"." + atama
+                ato_mem = u""
+                if len(bubun) > 1:
+                    # Document.Properties のような形。クラスのページに行き、その中の
+                    # メンバー（.Properties）を探す。クラスのページに一覧が載っている。
+                    ato_mem = u"  ＜そのページの中で .%s を探す＞" % u".".join(bubun[1:])
                 if kuukan.startswith(u"Spotfire"):
-                    return (u"Spotfire", zenmei, _url_mojiretsu(zenmei))
+                    return (u"Spotfire", zenmei, _url_mojiretsu(zenmei) + ato_mem)
                 return (u".NET", zenmei,
-                        u'Microsoft Learn で "%s" を検索（バージョンは .NET Framework 4.8 に固定）'
-                        % zenmei)
+                        u'Microsoft Learn で "%s" を検索（バージョンは .NET Framework 4.8 に固定）%s'
+                        % (zenmei, ato_mem))
         except:
             continue
 
@@ -420,23 +441,254 @@ def _url_mojiretsu(mei, shurui=u"T"):
     return DOC + shurui + u"_" + mei.replace(u".", u"_") + arity + u".htm"
 
 
+_KYACHU = {}
+
+
+def _kaiketsu_c(namae):
+    u"""_kaiketsu の結果を覚えておく。同じ名前を何百回も調べ直さないため。"""
+    if namae not in _KYACHU:
+        _KYACHU[namae] = _kaiketsu(namae)
+    return _KYACHU[namae]
+
+
+def _tojikakko(honbun, i):
+    u"""honbun[i] の開き括弧に対応する閉じ括弧の位置を返す。見つからなければ -1。"""
+    fukasa = 0
+    n = len(honbun)
+    while i < n:
+        c = honbun[i]
+        if c in u"([{":
+            fukasa += 1
+        elif c in u")]}":
+            fukasa -= 1
+            if fukasa == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _hikisuu_kazu(honbun, hiraki):
+    u"""開き丸括弧の位置から、引数の個数を数える。数えられなければ None。"""
+    toji = _tojikakko(honbun, hiraki)
+    if toji < 0:
+        return None
+    naka = honbun[hiraki + 1:toji]
+    if not naka.strip():
+        return 0
+    fukasa = 0
+    kazu = 1
+    for c in naka:
+        if c in u"([{":
+            fukasa += 1
+        elif c in u")]}":
+            fukasa -= 1
+        elif c == u"," and fukasa == 0:
+            kazu += 1
+    return kazu
+
+
+# 代入の検出。行頭だけでなく「;」の後ろも見る（fh=[]; fi=bf.Trellis のような行があるため）。
+# 括弧の中の「名前=」はキーワード引数なので、^ か ; の直後という条件で除外できる。
+_DAITU_PAT = re.compile(ur"(?:^|;)[ \t]*([A-Za-z_][A-Za-z_0-9]*)[ \t]*=(?!=)")
+# for の変数も「作られた場所」なので拾う（for az in bg.Visuals、内包表記を含む）
+_FOR_PAT = re.compile(ur"\bfor[ \t]+([A-Za-z_][A-Za-z_0-9]*)[ \t]+in[ \t]+")
+
+
+def _migi_kiri(s):
+    u"""右辺を、その代入のぶんだけ切り出す。
+    fh=[]; fi=bf.Trellis; fj=… の fi の右辺は bf.Trellis だけ。
+    行全体を右辺と見なすと、無関係な名前まで型の手がかりとして拾ってしまう。"""
+    fukasa = 0
+    for i, c in enumerate(s):
+        if c in u"([{":
+            fukasa += 1
+        elif c in u")]}":
+            fukasa -= 1
+            if fukasa < 0:
+                return s[:i]
+        elif fukasa == 0 and c == u";":
+            return s[:i]
+        elif fukasa == 0 and c == u":":
+            return s[:i]
+    return s
+
+
+def _for_migi_kiri(s):
+    u"""for の in のあとを切り出す。内包表記の次の for / if の手前で止める。"""
+    s = _migi_kiri(s)
+    for kugiri in (u" for ", u" if "):
+        ichi = s.find(kugiri)
+        if ichi >= 0:
+            s = s[:ichi]
+    return s
+
+
+def _kaiseki(code):
+    u"""コードを1回走査して、次の3つを作る。
+
+      shutsugen : 名前 → [(行番号, 呼ばれ方), …]
+                  呼ばれ方は「呼出2引数」「[添字]」「[DateTime]型指定」「参照」のいずれか
+      daitu     : 変数名 → [(行番号, その行の原文), …]   ← 受け手の素性を辿るのに使う
+      gyou_moto : 原文の行リスト（表示用）
+    """
+    gyou_moto = code.split(u"\n")                   # 表示用（原文そのまま）
+    honbun = _moji_to_comment_nozoku(code)          # 解析用（文字列とコメントを抜いた）
+    gyou_kaiseki = honbun.split(u"\n")
+
+    kaishi = []                                     # 各行の先頭が何文字目か
+    ichi = 0
+    for g in gyou_kaiseki:
+        kaishi.append(ichi)
+        ichi += len(g) + 1
+
+    def gyou_bangou(pos):
+        lo = 0
+        hi = len(kaishi) - 1
+        while lo < hi:
+            mannaka = (lo + hi + 1) // 2
+            if kaishi[mannaka] <= pos:
+                lo = mannaka
+            else:
+                hi = mannaka - 1
+        return lo + 1
+
+    shutsugen = {}
+    mae_dot = {}                                    # 直前が「.」= 式に対するメンバー呼び出し
+    for m in _NAMAE_PAT.finditer(honbun):
+        n = m.group(0)
+        owari = m.end()
+        if m.start() > 0 and honbun[m.start() - 1] == u".":
+            # ew.setdefault(…).setdefault(…) の2つめや、bc[1].Name のような形。
+            # 受け手が変数ではなく「直前の式」なので、名前だけが単独で現れる。
+            mae_dot[n] = True
+        ato = honbun[owari:owari + 1]
+        katachi = u"参照"
+        if ato == u"(":
+            kazu = _hikisuu_kazu(honbun, owari)
+            katachi = u"呼出" if kazu is None else u"呼出%d引数" % kazu
+        elif ato == u"[":
+            toji = _tojikakko(honbun, owari)
+            naka = honbun[owari + 1:toji].strip() if toji > 0 else u""
+            if re.match(ur"^[A-Za-z_][A-Za-z_0-9.]*$", naka) and naka[0:1].isupper():
+                katachi = u"[%s]型指定" % naka      # Create[DateTime] のような総称型の指定
+            else:
+                katachi = u"[添字]"
+        shutsugen.setdefault(n, []).append((gyou_bangou(m.start()), katachi))
+
+    daitu = {}
+    fukasa = 0                                      # 行をまたぐ括弧の深さ
+    for i, g in enumerate(gyou_kaiseki):
+        moto = gyou_moto[i].strip() if i < len(gyou_moto) else g.strip()
+        if fukasa == 0:
+            for m in _DAITU_PAT.finditer(g):
+                migi = _migi_kiri(g[m.end():]).strip()
+                daitu.setdefault(m.group(1), []).append((i + 1, moto, migi))
+        for m in _FOR_PAT.finditer(g):        # for の変数は括弧の中（内包表記）にも出る
+            migi = _for_migi_kiri(g[m.end():]).strip()
+            daitu.setdefault(m.group(1), []).append((i + 1, moto, migi))
+        for c in g:
+            if c in u"([{":
+                fukasa += 1
+            elif c in u")]}":
+                fukasa -= 1
+        if fukasa < 0:
+            fukasa = 0
+    return shutsugen, daitu, gyou_moto, mae_dot
+
+
+def _deban(hairetsu, kagiri=6):
+    u"""出現箇所を「行 12(呼出2引数), 34(参照)」の形にまとめる。"""
+    mi = [u"%d(%s)" % (g, k) for (g, k) in hairetsu]
+    nokori = u""
+    if len(mi) > kagiri:
+        nokori = u" ほか%d箇所" % (len(mi) - kagiri)
+        mi = mi[:kagiri]
+    return u"行 " + u", ".join(mi) + nokori
+
+
+def _kiru(moji, haba=70):
+    return moji if len(moji) <= haba else moji[:haba - 1] + u"…"
+
+
+def _chikai_jun(basho, tsukau_gyou):
+    u"""使われている行に近い代入から順に並べる。
+    短縮版は同じ変数を使い回すので、遠い代入を先に見せると誤解のもとになる。"""
+    if tsukau_gyou is None:
+        return basho
+
+    def omomi(kumi):
+        g = kumi[0]
+        return (0 if g <= tsukau_gyou else 1, abs(g - tsukau_gyou))
+    return sorted(basho, key=omomi)
+
+
+def _ukete_setsumei(ukete, daitu, sage=u"        ", nokori=2, mita=None, tsukau_gyou=None):
+    u"""受け手の変数が、どこでどう作られたかを示す。
+    右辺に既知の型名があれば、それが受け手の型なので、そのドキュメントURLまで出す。
+    型名が出てこなければ、右辺の変数をもう一段辿る（fi ← bf.Trellis ← az.As[VisualContent]）。
+    これで「bf.Render の bf は何者か」が、コードを目で追わずに分かる。"""
+    if mita is None:
+        mita = set()
+    mita.add(ukete)
+    gyou = []
+    basho = _chikai_jun(daitu.get(ukete, []), tsukau_gyou)
+    if not basho:
+        gyou.append(sage + u"%s ← 代入が見つからない（関数の引数、またはSpotfireが最初から渡す名前）"
+                    % ukete)
+        return gyou
+    for (g, moto, migi) in basho[:2]:
+        gyou.append(sage + u"%s ← 行%d: %s" % (ukete, g, _kiru(moto)))
+    if len(basho) > 2:
+        gyou.append(sage + u"   （ほか%d箇所でも作られている。使い回しなので、上の行が使用箇所に最も近い）"
+                    % (len(basho) - 2))
+    kata = []
+    tsugi = []                                   # 型名が出なかったときに辿る次の変数
+    for (g, moto, migi) in basho[:2]:            # 右辺だけを見る（行全体は見ない）
+        for m in _NAMAE_PAT.finditer(migi):
+            kouho = m.group(0)
+            if kouho == ukete:
+                continue
+            shurui, zenmei, michi = _kaiketsu_c(kouho)
+            if shurui in (u"Spotfire", u".NET"):
+                if (zenmei, michi) not in kata:
+                    kata.append((zenmei, michi))
+            else:
+                atama = kouho.split(u".")[0]
+                if atama not in mita and atama in daitu and atama not in tsugi:
+                    tsugi.append((atama, g))
+    for (zenmei, michi) in kata[:3]:
+        gyou.append(sage + u"   → 型: %s" % zenmei)
+        gyou.append(sage + u"      %s" % michi)
+    if not kata:
+        if nokori > 0 and tsugi:
+            gyou.append(sage + u"   → 型名なし。右辺の %s をもう一段辿る:"
+                        % u", ".join([t[0] for t in tsugi[:2]]))
+            for (t, tg) in tsugi[:2]:
+                gyou.extend(_ukete_setsumei(t, daitu, sage + u"   ", nokori - 1, mita, tg))
+        else:
+            gyou.append(sage + u"   → 型名なし。ここから先は本体コードを目で追う")
+    return gyou
+
+
 def yomu(code, kuwashiku=False):
     u"""コードを丸ごと渡すと、出てくる名前を全部調べて分類して出す。
 
     code      : 調べたいコードの文字列。u'''...''' で囲んで貼る
     kuwashiku : True にすると、1〜2文字の未解決名（短縮版のローカル変数）も全部出す。
                 既定では件数だけにまとめる（出すと数百行になるため）
+
+    名前ごとに「どの行で」「どう呼ばれているか」「受け手は何者か」まで出す。
     """
-    honbun = _moji_to_comment_nozoku(code)
-    mitsuketa = []
-    for m in _NAMAE_PAT.finditer(honbun):
-        n = m.group(0)
-        if n not in mitsuketa:
-            mitsuketa.append(n)
+    shutsugen, daitu, gyou_moto, mae_dot = _kaiseki(code)
+    mitsuketa = list(shutsugen.keys())
 
     kekka = {}
     for n in mitsuketa:
-        kekka[n] = _kaiketsu(n)
+        kumi = _kaiketsu_c(n)
+        if kumi[0] == u"不明" and u"." not in n and mae_dot.get(n):
+            kumi = (u"メンバー", n,
+                    u"直前の式（呼び出しの戻り値や添字の結果）に対するメンバー")
+        kekka[n] = kumi
 
     jun = [u"Spotfire", u".NET", u"メンバー", u"Python組み込み", u"Python",
            u"Python文法", u"途中まで", u"不明"]
@@ -452,12 +704,66 @@ def yomu(code, kuwashiku=False):
     }
 
     print u"=" * 78
-    print u"調査レポート ─ 名前 %d 個" % len(mitsuketa)
+    print u"調査レポート ─ 名前 %d 個 / 延べ %d 箇所 / 全 %d 行" % (
+        len(mitsuketa),
+        sum([len(v) for v in shutsugen.values()]),
+        len(gyou_moto))
+    kazoe = {}
+    for n in mitsuketa:
+        kazoe[kekka[n][0]] = kazoe.get(kekka[n][0], 0) + 1
+    print u"内訳: " + u" / ".join([u"%s %d" % (s, kazoe[s]) for s in jun if s in kazoe])
     print u"=" * 78
+
     for shurui in jun:
         taisho = sorted([n for n in mitsuketa if kekka[n][0] == shurui])
         if not taisho:
             continue
+
+        # ------- メンバー名（このコードが触っているAPIの本体。いちばん詳しく出す）-------
+        if shurui == u"メンバー":
+            matome = {}
+            for n in taisho:
+                matome.setdefault(kekka[n][1], []).append(n)
+            hyoujun = sorted([m for m in matome if m in _PY_MEMBER])
+            dokuji = sorted([m for m in matome if m not in _PY_MEMBER])
+            print u"\n【メンバー名】%d 種類（うち Python標準 %d、調査対象 %d）" % (
+                len(matome), len(hyoujun), len(dokuji))
+            print u"  " + annai[shurui]
+            print u"  受け手の代入行まで辿るので、型が分かればそのままドキュメントに行ける。"
+            for mem in dokuji:
+                # 受け手が辿れる書かれ方（ドット付き）を代表に選ぶ
+                zenbu = sorted(matome[mem],
+                               key=lambda x: (0 if u"." in x else 1, -len(shutsugen[x])))
+                kiten = []
+                for x in zenbu:
+                    atama = x.split(u".")[0]
+                    if atama not in kiten:
+                        kiten.append(atama)
+                kaisuu = sum([len(shutsugen[x]) for x in zenbu])
+                print u"\n    ● %s   延べ%d箇所   起点の変数: %s" % (
+                    mem, kaisuu, u", ".join(kiten[:10]))
+                for x in zenbu[:4]:
+                    chokusetsu = u".".join(x.split(u".")[:-1])
+                    print u"        %-26s %s" % (x, _deban(shutsugen[x], 5))
+                    if chokusetsu.count(u".") >= 1:
+                        print u"            直接の受け手は %s（%s の型を調べる）" % (
+                            chokusetsu, chokusetsu)
+                if len(zenbu) > 4:
+                    print u"        （ほか%d通りの書かれ方）" % (len(zenbu) - 4)
+                daihyou = zenbu[0]
+                if u"." not in daihyou:
+                    print u"        受け手は変数ではなく直前の式。上の行を見て、"
+                    print u"        その式が何を返すかから辿る（戻り値の型 → その型のページ）"
+                else:
+                    for g in _ukete_setsumei(daihyou.split(u".")[0], daitu,
+                                             tsukau_gyou=shutsugen[daihyou][0][0]):
+                        print g
+            if hyoujun:
+                print u"\n    ── Pythonの標準の型のメソッド（調べる必要はほぼ無い）──"
+                print u"    " + u", ".join(hyoujun)
+            continue
+
+        # ------- 1〜2文字の未解決名はまとめる -------
         if shurui == u"不明" and not kuwashiku:
             mijikai = [n for n in taisho if len(n) <= 2]
             taisho = [n for n in taisho if len(n) > 2]
@@ -468,17 +774,28 @@ def yomu(code, kuwashiku=False):
                     print u"    …ほか %d 個（全部見るなら yomu(code, True)）" % (len(mijikai) - 40)
             if not taisho:
                 continue
+
         print u"\n【%s】%d 個" % (shurui, len(taisho))
         print u"  " + annai[shurui]
         for n in taisho:
             _, zenmei, michi = kekka[n]
             if zenmei != n:
-                print u"    %-28s %s" % (n, zenmei)
+                print u"    ● %s   →   %s" % (n, zenmei)
             else:
-                print u"    %-28s" % n
+                print u"    ● %s" % n
+            print u"        %s" % _deban(shutsugen[n], 6)
             print u"        %s" % michi
+            if shurui in (u"Spotfire", u".NET"):
+                # その名前を最初に使っている行を1本だけ見せる（文脈の確認用）
+                saisho = shutsugen[n][0][0]
+                if 1 <= saisho <= len(gyou_moto):
+                    print u"        %s" % _kiru(gyou_moto[saisho - 1].strip(), 68)
+            if shurui in (u"不明", u"途中まで") and n in daitu:
+                for g in _ukete_setsumei(n, daitu, tsukau_gyou=shutsugen[n][0][0]):
+                    print g
     print u"=" * 78
     print u"より詳しく見るときは shirabe(そのオブジェクト) / nakami(obj, \"名前\")"
+    print u"受け手の型が判った名前は、そのクラスのページ下部の「Supported in:」に 12.0 があるか必ず確認"
     return kekka
 
 
