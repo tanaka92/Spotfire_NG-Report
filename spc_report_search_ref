@@ -1,0 +1,309 @@
+# -*- coding: utf-8 -*-
+# ================================================================================
+#  Spotfire 調査ツールキット  spotfire_probe.py
+#
+#  使い方：Spotfireのスクリプトエディタに丸ごと貼って実行する。
+#          実行後、下の関数が使えるようになる（同じスクリプト窓内で）。
+#
+#          trellis() を除き、すべて読み取り専用。文書の値は書き換えない。
+#          trellis() だけは表示ページを送って名前を読むため、一時的に画面が動く。
+#          最後に元のページへ戻すが、書き込みであることは承知して使うこと。
+#
+#  ■ このファイルが答えること
+#     「この名前は何者か」「この書き方は使えるか」「公式ドキュメントはどこか」
+#     「実行したら何が返るか」を、人に聞かずに自分で確かめる。
+#
+#  ■ まず覚えること ─ 名前は3つの世界のどれかに属する
+#
+#     ① Pythonの文法・組み込み      for / if / len / sorted / dict / str
+#        → Python 2.7 公式ドキュメント日本語版（docs.python.org/ja/2.7/）
+#          バージョンが2.7に固定されているので、載っている記法は必ず動く
+#
+#     ② Windowsの部品（.NET）       Bitmap / StreamWriter / DateTime / MailMessage
+#        → Microsoft Learn。ページ右上のバージョンを「.NET Framework 4.8」に固定する
+#          固定しないと、この環境に存在しないメソッドが混ざって表示される
+#
+#     ③ Spotfire独自               Document.Properties / DataValueCursor / Trellis
+#        → 下の url() が出すページ。解説書は和書・洋書とも存在しない
+#
+#     どの世界か分からないときは、そのオブジェクトを shirabe() に渡せば
+#     .NET型名が出るかどうかで ②③ と ① が判別できる。
+#
+#  ■ 関数一覧
+#     shirabe(obj)          持ち物を一覧（プロパティ／メソッド）＋ドキュメントURL
+#     shirabe(obj, "page")  名前に page を含むものだけ絞り込み
+#     nakami(obj, "名前")   メンバーを1つ取り出して型と値を見る
+#     aru(obj, "名前")      その書き方が使えるかだけを True / False で返す
+#     url(obj)              公式ドキュメントのURLを組み立てて表示
+#     url(obj, "Methods")   メソッド一覧ページのURL
+#     hyou()                データテーブルと全列（列のDataType＝カーソルの型）
+#     props()               文書プロパティの一覧（名前・型・現在値）
+#     graph()               全ページ・全ビジュアルのタイトル（グラフ名の確認）
+#     trellis("グラフ名")    トレリスのページ数と、取れればページ名
+#     ima()                 スクリプトから見えている名前の一覧
+# ================================================================================
+
+DOC = ("https://docs.tibco.com/pub/doc_remote/sfire_dev/area/doc/api/"
+       "TIB_sfire-analyst_api/html/")
+
+
+def _netmei(obj):
+    u""".NETの完全型名を返す。Pythonのオブジェクトなら None。
+    ②③ と ① を見分ける唯一の確実な方法。"""
+    try:
+        return obj.GetType().FullName
+    except:
+        return None
+
+
+def url(obj_or_name, shurui="T"):
+    u"""オブジェクトか型名から、公式ドキュメントのURLを組み立てて表示する。
+
+    URLの作り方は機械的で、覚えておけば手でも書ける：
+        Spotfire.Dxp.Data.DataValueCursor
+        → ドットを _ に替え、頭に T_ を付け、.htm を足す
+        → T_Spotfire_Dxp_Data_DataValueCursor.htm
+    ジェネリック（DataValueCursor`1）は末尾に _1 が付く。
+    shurui: "T"=クラス / "Methods"=メソッド一覧 / "Properties"=プロパティ一覧
+            "N"=名前空間（そのまとまりに何があるかを眺めたいとき）
+    """
+    if isinstance(obj_or_name, basestring):
+        mei = obj_or_name
+    else:
+        mei = _netmei(obj_or_name)
+    if mei is None:
+        print u"  .NET型ではない（Pythonのオブジェクト）:", type(obj_or_name)
+        print u"  → Python 2.7 公式ドキュメント（docs.python.org/ja/2.7/）を見る"
+        return None
+    arity = u""
+    if u"`" in mei:                      # ジェネリック型の目印
+        atama, ato = mei.split(u"`", 1)
+        suuji = u""
+        for moji in ato:
+            if moji.isdigit():
+                suuji += moji
+            else:
+                break
+        mei = atama
+        if suuji:
+            arity = u"_" + suuji
+    pasu = mei.replace(u".", u"_") + arity
+    if shurui == "N":
+        kekka = DOC + u"N_" + pasu + u".htm"
+    elif shurui in ("Methods", "Properties"):
+        kekka = DOC + shurui + u"_T_" + pasu + u".htm"
+    else:
+        kekka = DOC + u"T_" + pasu + u".htm"
+    print kekka
+    print u"  ※ ページ下部の「Supported in:」に 12.0 が含まれていれば、この環境で使える"
+    return kekka
+
+
+def aru(obj, namae):
+    u"""その書き方が使えるかだけを返す。本やWebで見つけた記法の実地確認。
+    一覧に出てこなければ、このバージョンには存在しない。"""
+    kekka = hasattr(obj, namae)
+    print u"  %s.%s → %s" % (type(obj).__name__, namae,
+                             u"使える" if kekka else u"存在しない")
+    return kekka
+
+
+def shirabe(obj, fukumu=None):
+    u"""オブジェクトの持ち物を一覧する。fukumu を渡すと名前で絞り込む。
+
+    注意：プロパティかメソッドかを分けるために値を1回読んでいる。
+          読み取りなので文書は変わらないが、重い列挙を含む相手では時間がかかる。
+          名前だけ見たいときは print sorted(dir(obj)) で足りる。
+    """
+    print u"=" * 72
+    print u"Python型 :", type(obj)
+    netto = _netmei(obj)
+    if netto:
+        print u".NET型   :", netto
+        print u"ドキュメント:"
+        url(obj)
+    else:
+        print u"→ .NETではないので Python 2.7 のドキュメントを見る"
+    print u"-" * 72
+    namae_list = [n for n in dir(obj) if not n.startswith("_")]
+    if fukumu:
+        namae_list = [n for n in namae_list if fukumu.lower() in n.lower()]
+        print u"（「%s」で絞り込み）" % fukumu
+    meso = []
+    puro = []
+    for n in namae_list:
+        try:
+            atai = getattr(obj, n)
+            if callable(atai):
+                meso.append(n)
+            else:
+                puro.append(n)
+        except:
+            puro.append(n + u"   ← 読もうとすると例外")
+    print u"プロパティ (%d件) ─ 値を持つもの" % len(puro)
+    for n in puro:
+        print u"    ", n
+    print u"メソッド (%d件) ─ 呼び出すもの" % len(meso)
+    for n in meso:
+        print u"    ", n
+    print u"=" * 72
+    return namae_list
+
+
+def nakami(obj, namae):
+    u"""メンバーを1つ取り出して、型と値を見る。失敗しても落ちない。
+    「実行したら何が返るか」を、本体のスクリプトを動かさずに確かめる手段。"""
+    try:
+        atai = getattr(obj, namae)
+    except Exception, err:
+        print u"  取得できない: %s / %s" % (namae, err)
+        return None
+    print u"  %s = %r" % (namae, atai)
+    print u"  Python型 :", type(atai)
+    netto = _netmei(atai)
+    if netto:
+        print u"  .NET型   :", netto
+    if callable(atai):
+        print u"  → 呼び出すもの。括弧を付けて実行する"
+    return atai
+
+
+def hyou():
+    u"""データテーブルと全列を出す。列の DataType が、作るべきカーソルの型を決める。
+        String   → DataValueCursor.Create[String](列)
+        Real     → ...Create[Double](列)
+        DateTime → ...Create[DateTime](列)
+    列名の綴り違いはスクリプト起動直後の即死の最多原因なので、ここで照合する。"""
+    for teburu in Document.Data.Tables:
+        try:
+            gyousuu = teburu.RowCount
+        except:
+            gyousuu = u"(不明)"
+        print u"■ テーブル: %s   行数: %s" % (teburu.Name, gyousuu)
+        for retsu in teburu.Columns:
+            try:
+                kata = retsu.DataType
+            except:
+                kata = u"(不明)"
+            print u"      %-44s %s" % (retsu.Name, kata)
+
+
+def props():
+    u"""文書プロパティの一覧（名前・型・現在値）。読むだけで、書き換えない。
+    本体スクリプトが読み書きする 項目1 / 項目A / SIGMA_K / MA_N / SPC_PrevState が
+    実在するか、今どんな値かを、ここで確認する。"""
+    try:
+        for puro in Document.Properties:
+            try:
+                atai = Document.Properties[puro.Name]
+                if atai is not None and len(unicode(atai)) > 90:
+                    atai = unicode(atai)[:90] + u" …(以下略 全%d文字)" % len(unicode(atai))
+            except:
+                atai = u"(値の取得に失敗)"
+            try:
+                kata = puro.DataType
+            except:
+                kata = u"?"
+            print u"  %-22s %-10s = %s" % (puro.Name, kata, atai)
+    except Exception, err:
+        print u"  列挙できない:", err
+        print u"  → このバージョンの DocumentProperties は列挙に対応していない可能性。"
+        print u"     shirabe(Document.Properties) で何が使えるかを確かめる"
+
+
+def graph():
+    u"""全ページ・全ビジュアルのタイトルと種類。撮影対象のグラフ名の確認に使う。
+    本体スクリプトはタイトル完全一致でグラフを探し、無ければ即停止する設計なので、
+    ここに出る綴りをそのまま設定値に写す。"""
+    for peiji in Document.Pages:
+        print u"■ ページ:", peiji.Title
+        for bijuaru in peiji.Visuals:
+            try:
+                shurui = bijuaru.TypeId
+            except:
+                shurui = u"(不明)"
+            print u"      %-44s %s" % (bijuaru.Title, shurui)
+
+
+def trellis(graph_mei):
+    u"""タイトル一致のビジュアルのトレリス情報を出す。
+    ページ数と、取れればページ名。ページ名が取れるかどうかが、
+    本体スクリプトの「ラベルと画像がズレる」問題の分かれ目になっている。
+
+    この関数だけは読み取り専用ではない。表示ページを0から順に送って名前を読み、
+    最後に元のページへ戻す。誰かが画面を見ている最中に実行すると画面が動く。"""
+    from Spotfire.Dxp.Application.Visuals import VisualContent
+    mitsuketa = None
+    for peiji in Document.Pages:
+        for bijuaru in peiji.Visuals:
+            if bijuaru.Title == graph_mei:
+                mitsuketa = bijuaru.As[VisualContent]()
+                break
+    if mitsuketa is None:
+        print u"  そのタイトルのビジュアルが無い。graph() で綴りを確認する"
+        return None
+    try:
+        tore = mitsuketa.Trellis
+    except Exception, err:
+        print u"  Trellis を持っていない:", err
+        return None
+    print u"Trellis のドキュメント:"
+    url(tore)
+    print u"-" * 72
+    for n in ("PageCount", "ActivePageIndex", "TrellisMode", "IsTrellising"):
+        nakami(tore, n)
+    try:
+        moto = tore.ActivePageIndex
+        print u"-" * 72
+        print u"ページ名（現在の表示ページを戻してから終わる）:"
+        for i in range(tore.PageCount):
+            tore.ActivePageIndex = i
+            try:
+                from System.Threading import Thread
+                Thread.Sleep(200)
+                print u"    %3d : %s" % (i, unicode(tore.CurrentPage.Name))
+            except Exception, err:
+                print u"    %3d : 名前が取れない (%s)" % (i, err)
+        tore.ActivePageIndex = moto
+    except Exception, err:
+        print u"  ページ送りができない:", err
+    return tore
+
+
+def ima():
+    u"""スクリプトから最初から見えている名前の一覧。
+    Document / Application などが「なぜimportなしで使えるのか」の答えがここにある。"""
+    for namae in sorted(globals().keys()):
+        if not namae.startswith("_"):
+            print u"   ", namae
+
+
+# ================================================================================
+#  実行したら何が起きるかを、事前に確かめる手順（本体スクリプト側）
+#
+#  本体 spc_report_min2_weekly.py は、設定フラグで副作用を1つずつ切れる。
+#  引き継ぐ人は、まずこの状態で1回流して、出力物だけを見るのが安全。
+#
+#    TEST_MODE = True                  メールを送らない。出力はデスクトップに残る
+#    TEST_JOUTAI_HOZON_SHINAI = True   前回状態を書き換えない（何度流しても同じ結果）
+#    MAIL_SOUSHIN_KA は TEST_MODE=False のときしか効かない（二重ガード）
+#    items を2〜3項目に絞る                88項目を待たずに1分で終わる
+#
+#  この状態で流すと、実行フォルダに次が出る。メールを出す前に中身を全部読める。
+#    mail_body_preview.html   送られるはずだったメール本文そのもの
+#    ng_report.html           全項目・全画像の詳細
+#    ng_summary.csv           集計の生データ
+#
+#  実行ログの読み方（ここが健康診断。メールが届いた＝成功ではない）
+#    items:経路A …件        項目一覧が取れた。件数を確認する
+#    経路A失敗 / items手動   裏口が壊れた。監視漏れの恐れがあるので最優先で対処
+#    WARN 頁数 != ch数      ページとchの対応が崩れた恐れ。画像とラベルの不一致に直結
+#    画像未取得ch=…件        撮影漏れ
+#    DBG …窓内点数          判定に使えた点数。これが足りないとルールは沈黙する
+#    FAIL0:                 最初に起きた失敗の中身
+# ================================================================================
+
+print u"spotfire_probe 読み込み完了。"
+print u"まず hyou() / props() / graph() の3つを順に実行すると、"
+print u"このDXPで本体スクリプトが何を見ているかが一通り分かる。"
+print u"知らない名前が出たら shirabe(そのオブジェクト) か url(そのオブジェクト)。"
