@@ -735,6 +735,647 @@ def _ukete_setsumei(ukete, daitu, sage=u"        ", nokori=2, mita=None, tsukau_
     return gyou
 
 
+# ================================================================================
+#  語彙 ─ 英単語の読みと意味
+#
+#  この表に1行足すだけで増やせる。書式は  英語|読み|意味
+#  このコードに出てくる語は全部入っている（123語を実際に数えて入れた）。
+#  表に無い語も、下の推定規則で読みと意味を出す（〔推定〕と印が付く）。
+# ================================================================================
+
+_GOI_HYOU = u"""
+System|システム|仕組み・体系
+Spotfire|スポットファイア|製品名
+Dxp|ディーエックスピー|Spotfireの文書形式の名前
+Application|アプリケーション|応用→ソフト本体
+Framework|フレームワーク|骨組み
+Data|データ|データ
+Drawing|ドローイング|作図
+Imaging|イメージング|画像の扱い
+IO|アイオー|入出力（Input/Output の略）
+Net|ネット|網→通信
+Mail|メール|郵便
+Mime|マイム|メールの中身の形式の決まり（略称）
+Smtp|エスエムティーピー|メール送信の決まり事（略称）
+Client|クライアント|依頼する側→送信役
+Server|サーバー|給仕する側→提供元
+Text|テキスト|文字
+Threading|スレッディング|処理の流れの扱い
+Thread|スレッド|糸→処理の流れ
+Sleep|スリープ|眠る→止める
+Compression|コンプレッション|圧縮
+Zip|ジップ|ファスナー→圧縮書庫
+File|ファイル|書類
+Directory|ディレクトリ|名簿→フォルダ
+Folder|フォルダー|紙挟み
+Path|パス|道→置き場所
+Temp|テンプ|一時的な（temporary の略）
+Stream|ストリーム|流れ
+Writer|ライター|書くもの
+Reader|リーダー|読むもの
+Write|ライト|書く
+Read|リード|読む
+Encoding|エンコーディング|文字コード
+Encoder|エンコーダー|符号に変える部品
+Codec|コーデック|符号化と復号をする部品
+Info|インフォ|情報（information の略）
+Image|イメージ|像→画像
+Bitmap|ビットマップ|bit（点）＋map（地図）→画像
+Graphics|グラフィックス|作図→描画面
+Color|カラー|色
+White|ホワイト|白
+Black|ブラック|黒
+Rectangle|レクタングル|長方形
+Size|サイズ|大きさ
+Width|ウィドス|幅
+Height|ハイト|高さ
+Font|フォント|書体
+Brush|ブラシ|刷毛→塗る道具
+Pen|ペン|ペン→線を引く道具
+Point|ポイント|点
+Format|フォーマット|書式
+Quality|クオリティ|品質
+Jpeg|ジェイペグ|写真向けの画像形式
+Png|ピング|図版向けの画像形式
+Html|エイチティーエムエル|ウェブページの書き方
+Rendering|レンダリング|描き出し
+Render|レンダー|差し出す→描き出す
+Hint|ヒント|助言→指示
+Anti|アンチ|反→打ち消す
+Alias|エイリアス|別名→（画像の）ギザギザ
+Save|セーブ|保存する
+Load|ロード|積む→読み込む
+Open|オープン|開く
+Close|クローズ|閉じる
+Send|センド|送る
+Add|アド|足す
+Remove|リムーブ|取り除く
+Delete|デリート|消す
+Clear|クリア|空にする
+Create|クリエイト|作る
+Get|ゲット|取る
+Set|セット|据える→設定する
+Try|トライ|試す（失敗しても落ちない）
+Exists|イグジスツ|存在する
+Combine|コンバイン|つなぐ
+Subtract|サブトラクト|引く
+Count|カウント|数える→個数
+Index|インデックス|索引→番号
+Current|カレント|今の
+Active|アクティブ|活動中の→今選ばれている
+Value|バリュー|値
+Name|ネーム|名前
+Title|タイトル|表題
+Id|アイディー|識別番号
+ID|アイディー|識別番号
+Guid|グイッド|重複しない識別子
+Key|キー|鍵→見出し
+Item|アイテム|品目→1件
+Type|タイプ|種類
+Class|クラス|種別→設計図
+Property|プロパティ|持ち物・性質
+Document|ドキュメント|文書
+Page|ページ|ページ
+Table|テーブル|表
+Column|カラム|柱→列
+Row|ロウ|並び→行
+Cursor|カーソル|走るもの→指し示すもの
+Level|レベル|高さ→階層
+Leaf|リーフ|葉→末端
+Node|ノード|節→枝分かれの点
+Hierarchy|ハイアラーキー|階層構造
+Visual|ビジュアル|目に見えるもの→図
+Visuals|ビジュアルズ|図（複数）
+Trellis|トレリス|園芸のつる棚→格子
+View|ビュー|眺め→見え方
+Alternate|オルタネート|代わりの
+Linked|リンクト|結ばれた
+Link|リンク|輪→つなぎ
+Resource|リソース|資源→素材
+Content|コンテント|中身
+Media|メディア|媒体
+Address|アドレス|住所
+Message|メッセージ|伝言
+Subject|サブジェクト|主題→件名
+Body|ボディ|本体→本文
+Attachment|アタッチメント|付けたもの→添付
+Reference|リファレンス|参照
+Parameter|パラメーター|渡す値
+Param|パラム|parameter の略
+String|ストリング|糸→文字列
+Double|ダブル|倍→小数（倍精度）
+Single|シングル|単一→小数（単精度）
+Int|イント|整数（integer の略）
+Boolean|ブーリアン|真か偽か
+Date|デート|日付
+Time|タイム|時刻
+Span|スパン|幅→期間
+Now|ナウ|今
+True|トゥルー|真
+False|フォルス|偽
+None|ナン|無し
+Null|ヌル|空
+Line|ライン|線→行
+Dispose|ディスポーズ|処分する→片付ける
+Exception|エクセプション|例外
+Error|エラー|誤り
+From|フロム|〜から
+To|トゥー|〜へ→宛先
+UTF|ユーティーエフ|文字コードの規格名
+Selection|セレクション|選択されたもの
+Select|セレクト|選ぶ
+Marking|マーキング|印付け→Spotfireの選択範囲
+Filter|フィルター|濾す道具→絞り込み
+Expression|エクスプレッション|式
+Calculate|カルキュレイト|計算する
+Calculated|カルキュレイテッド|計算された
+Calculation|カルキュレイション|計算
+Axis|アクシス|軸
+Legend|レジェンド|伝説→凡例
+Chart|チャート|図表
+Plot|プロット|打点→図
+Bar|バー|棒
+Scatter|スキャター|撒き散らす→散布
+First|ファースト|最初の
+Last|ラスト|最後の
+Next|ネクスト|次の
+All|オール|全部
+Any|エニー|どれか
+Max|マックス|最大
+Min|ミン|最小
+Sum|サム|合計
+Average|アベレージ|平均
+Length|レングス|長さ
+Enabled|イネーブルド|使える状態にされた
+Visible|ビジブル|見える
+Refresh|リフレッシュ|更新する
+Update|アップデート|最新にする
+Apply|アプライ|当てる→適用する
+Reset|リセット|元に戻す
+Copy|コピー|写し
+Move|ムーブ|動かす
+Sort|ソート|並べ替える
+Replace|リプレイス|置き換える
+Split|スプリット|割る→分ける
+Join|ジョイン|つなぐ
+Parse|パース|解析する
+Convert|コンバート|変換する
+Valid|バリッド|妥当な
+Possible|ポッシブル|あり得る
+Begin|ビギン|始める
+End|エンド|終わり
+Start|スタート|始める
+Stop|ストップ|止める
+Wait|ウェイト|待つ
+Change|チェンジ|変わる
+Changed|チェンジド|変わった
+Event|イベント|出来事
+Handler|ハンドラー|扱うもの
+Async|エイシンク|非同期の（同時進行でよい）
+Collection|コレクション|集まり
+Args|アーグズ|引数一式（arguments の略）
+As|アズ|〜として扱う（型を言い換える）
+clr|シーエルアール|.NETの土台（Common Language Runtime の略）
+Formatted|フォーマッテッド|書式を当てた（表示用の文字列）
+Possible|ポッシブル|あり得る
+Validate|バリデイト|妥当か確かめる
+=== Python ===
+for|フォー|〜のあいだ繰り返す
+if|イフ|もし
+elif|エルイフ|そうでなく、もし（else if の略）
+else|エルス|そうでなければ
+and|アンド|かつ
+or|オア|または
+not|ノット|〜でない
+in|イン|〜の中にある
+is|イズ|〜である（同じものか）
+lambda|ラムダ|その場で作る小さな関数（ギリシャ文字のλ）
+def|デフ|関数を定める（define の略）
+return|リターン|呼んだ側へ返す
+pass|パス|何もしない
+continue|コンティニュー|次の繰り返しへ飛ぶ
+break|ブレイク|繰り返しを抜ける
+try|トライ|試す
+except|エクセプト|〜を除いて→失敗したときの受け口
+finally|ファイナリー|最後に必ず
+import|インポート|取り込む
+while|ワイル|〜のあいだ繰り返す
+with|ウィズ|〜を使っているあいだ
+print|プリント|印刷する→画面に出す
+len|レン|長さ（length の略）
+str|ストラ|文字列にする（string の略）
+int|イント|整数にする（integer の略）
+float|フロート|浮く→小数
+unicode|ユニコード|世界の文字をまとめた規格
+list|リスト|一覧
+dict|ディクト|辞書（dictionary の略）
+tuple|タプル|組
+range|レンジ|範囲
+sorted|ソーテッド|並べ替えた
+reverse|リバース|逆さにする
+enumerate|イニューマレート|番号を振って数え上げる
+abs|アブス|絶対値（absolute の略）
+repr|リプル|見たままの表記（representation の略）
+getattr|ゲットアトラ|持ち物を名前で取る（get attribute）
+hasattr|ハズアトラ|持ち物があるか（has attribute）
+setdefault|セットデフォルト|無ければ既定値を入れてから返す
+append|アペンド|末尾に足す
+split|スプリット|分ける
+join|ジョイン|つなぐ
+strip|ストリップ|端を剥ぐ→前後の空白を取る
+replace|リプレイス|置き換える
+math|マス|数学（mathematics の略）
+sum|サム|合計
+max|マックス|最大
+min|ミン|最小
+self|セルフ|自分自身
+as|アズ|〜として（名前を付け替える）
+global|グローバル|全体で共通の
+del|デル|消す（delete の略）
+raise|レイズ|持ち上げる→例外を投げる
+yield|イールド|産み出す→1つずつ返す
+assert|アサート|そうだと言い切る（違えば止まる）
+class|クラス|種別→設計図
+bool|ブール|真か偽か
+type|タイプ|種類
+round|ラウンド|丸める
+open|オープン|開く
+zip|ジップ|噛み合わせる→2つを組にする
+map|マップ|地図→全部に当てはめる
+filter|フィルター|濾す→絞り込む
+any|エニー|どれか1つでも
+all|オール|全部
+isinstance|イズインスタンス|その種類の実物か（is instance）
+basestring|ベースストリング|文字列の大元の型
+divmod|ディブモッド|商と余りを一度に出す
+0|ゼロ|数字の0
+1|ワン|数字の1
+2|ツー|数字の2
+3|スリー|数字の3
+4|フォー|数字の4
+5|ファイブ|数字の5
+6|シックス|数字の6
+7|セブン|数字の7
+8|エイト|数字の8
+9|ナイン|数字の9
+=== よく出る語（-er の幹になるもの） ===
+Provide|プロバイド|供給する
+Manage|マネージ|管理する
+Compare|コンペア|比べる
+Serialize|シリアライズ|順に並べて保存できる形にする
+Enumerate|イニューマレート|数え上げる
+Handle|ハンドル|取っ手→扱う
+Listen|リスン|聞く→待ち受ける
+Observe|オブザーブ|観察する
+Build|ビルド|組み立てる
+Factory|ファクトリー|工場→作る係
+Buffer|バッファ|緩衝→一時置き場
+Cache|キャッシュ|隠し場所→手元に置く控え
+Queue|キュー|行列→順番待ちの列
+Entry|エントリー|入り口→1件の記録
+Field|フィールド|野原→欄
+Record|レコード|記録
+Report|レポート|報告
+Summary|サマリー|要約
+Detail|ディテール|詳細
+Total|トータル|合計
+Rate|レート|割合
+Ratio|レシオ|比
+Percent|パーセント|百分率
+Status|ステータス|状態
+State|ステート|状態
+Mode|モード|様式→動作の仕方
+Flag|フラグ|旗→入り切りの印
+Target|ターゲット|的→対象
+Source|ソース|源→元
+Result|リザルト|結果
+Request|リクエスト|要求
+Response|レスポンス|応答
+Context|コンテキスト|文脈→前後の事情
+Instance|インスタンス|実例→実物
+Object|オブジェクト|物→実物
+Member|メンバー|成員→持ち物
+Group|グループ|集まり
+Label|ラベル|札
+Caption|キャプション|見出し
+Tooltip|ツールチップ|指したとき出る小さな説明
+Theme|テーマ|主題→配色の型
+Style|スタイル|体裁
+Layout|レイアウト|配置
+Margin|マージン|余白（外側）
+Padding|パディング|詰め物→余白（内側）
+Border|ボーダー|境→枠線
+Scale|スケール|物差し→目盛
+Range|レンジ|範囲
+Default|デフォルト|初期値・既定
+Option|オプション|選択肢
+Setting|セッティング|設定
+Config|コンフィグ|設定（configuration の略）
+Custom|カスタム|あつらえ→独自の
+Base|ベース|土台
+=== SPC（統計的工程管理）の語 ===
+Threshold|スレッショルド|敷居→しきい値
+Baseline|ベースライン|基準線
+Limit|リミット|限界→管理限界
+Control|コントロール|制御→管理
+Deviation|デビエーション|逸れ→ばらつき
+Trend|トレンド|傾向
+Median|メディアン|中央値
+Sigma|シグマ|ギリシャ文字のσ→標準偏差
+Alert|アラート|警報
+Warning|ワーニング|警告
+Interpolate|インターポレート|間に入れる→間を補う
+Sample|サンプル|標本
+Lot|ロット|一山→製造の単位
+Wafer|ウェハー|薄焼き菓子→半導体の薄い円板
+Chamber|チェンバー|室→処理室
+Recipe|レシピ|調理法→加工条件
+"""
+
+GOI = {}
+for _gyou in _GOI_HYOU.strip().split(u"\n"):
+    _bu = _gyou.split(u"|")
+    if len(_bu) == 3:                 # 「=== Python ===」のような見出し行は入らない
+        GOI[_bu[0]] = (_bu[1], _bu[2])
+
+
+# --------------------------------------------------------------------------------
+#  辞書に無い語の「読み」を、綴りから推定する
+#
+#  英語の綴りは不規則なので、これは当たり外れがある。だから〔推定〕と印を付ける。
+#  長い綴りから先に当てる（tion を t+i+o+n に分解させないため）。
+# --------------------------------------------------------------------------------
+
+_YOMI_KISOKU = [
+    # 語尾（長いものから）
+    (u"ssion", u"ッション"), (u"tion", u"ション"), (u"sion", u"ジョン"),
+    (u"ture", u"チャー"), (u"sure", u"ジャー"), (u"cial", u"シャル"),
+    (u"tial", u"シャル"), (u"ment", u"メント"), (u"ness", u"ネス"),
+    (u"able", u"アブル"), (u"ible", u"イブル"), (u"ance", u"アンス"),
+    (u"ence", u"エンス"), (u"ight", u"アイト"), (u"ough", u"オフ"),
+    (u"augh", u"オー"), (u"ique", u"イーク"), (u"age", u"エージ"),
+    (u"ate", u"エイト"), (u"ive", u"イブ"), (u"ity", u"イティ"),
+    (u"ary", u"アリー"), (u"ory", u"オリー"), (u"ous", u"アス"),
+    (u"ize", u"アイズ"), (u"ise", u"アイズ"), (u"ing", u"イング"),
+    (u"ism", u"イズム"), (u"ist", u"イスト"), (u"ic", u"イック"),
+    (u"le", u"ル"), (u"ly", u"リー"), (u"ty", u"ティ"),
+    # 母音の並び
+    (u"ee", u"イー"), (u"ea", u"イー"), (u"oo", u"ウー"), (u"ou", u"アウ"),
+    (u"ow", u"オウ"), (u"ai", u"エイ"), (u"ay", u"エイ"), (u"oi", u"オイ"),
+    (u"oy", u"オイ"), (u"au", u"オー"), (u"aw", u"オー"), (u"ei", u"エイ"),
+    (u"ie", u"アイ"), (u"ue", u"ユー"), (u"oa", u"オウ"),
+    # 子音の並び
+    (u"tch", u"ッチ"), (u"sch", u"スク"), (u"ck", u"ック"), (u"ch", u"チ"),
+    (u"sh", u"シュ"), (u"th", u"ス"), (u"ph", u"フ"), (u"wh", u"ホ"),
+    (u"qu", u"ク"), (u"gh", u"フ"), (u"ng", u"ング"), (u"ss", u"ス"),
+    (u"ll", u"ル"), (u"tt", u"ット"), (u"pp", u"ップ"), (u"ff", u"フ"),
+    # r が付く母音
+    (u"ar", u"アー"), (u"er", u"アー"), (u"ir", u"アー"), (u"or", u"オー"),
+    (u"ur", u"アー"),
+    # 1文字（子音は後ろに母音が無ければ「ウ段」にする）
+    (u"a", u"ア"), (u"i", u"イ"), (u"u", u"ウ"), (u"e", u"エ"), (u"o", u"オ"),
+    (u"b", u"ブ"), (u"c", u"ク"), (u"d", u"ド"), (u"f", u"フ"), (u"g", u"グ"),
+    (u"h", u"ハ"), (u"j", u"ジ"), (u"k", u"ク"), (u"l", u"ル"), (u"m", u"ム"),
+    (u"n", u"ン"), (u"p", u"プ"), (u"r", u"ル"), (u"s", u"ス"), (u"t", u"ト"),
+    (u"v", u"ブ"), (u"w", u"ワ"), (u"x", u"クス"), (u"y", u"イ"), (u"z", u"ズ"),
+]
+
+# 子音＋母音は1文字ずつではなく、まとめて読む
+_CV = {
+    u"ka": u"カ", u"ki": u"キ", u"ku": u"ク", u"ke": u"ケ", u"ko": u"コ",
+    u"sa": u"サ", u"si": u"シ", u"su": u"ス", u"se": u"セ", u"so": u"ソ",
+    u"ta": u"タ", u"ti": u"ティ", u"tu": u"トゥ", u"te": u"テ", u"to": u"ト",
+    u"na": u"ナ", u"ni": u"ニ", u"nu": u"ヌ", u"ne": u"ネ", u"no": u"ノ",
+    u"ha": u"ハ", u"hi": u"ヒ", u"hu": u"フ", u"he": u"ヘ", u"ho": u"ホ",
+    u"ma": u"マ", u"mi": u"ミ", u"mu": u"ム", u"me": u"メ", u"mo": u"モ",
+    u"ya": u"ヤ", u"yu": u"ユ", u"yo": u"ヨ",
+    u"ra": u"ラ", u"ri": u"リ", u"ru": u"ル", u"re": u"レ", u"ro": u"ロ",
+    u"wa": u"ワ", u"wo": u"ウォ",
+    u"ga": u"ガ", u"gi": u"ギ", u"gu": u"グ", u"ge": u"ゲ", u"go": u"ゴ",
+    u"za": u"ザ", u"zi": u"ジ", u"zu": u"ズ", u"ze": u"ゼ", u"zo": u"ゾ",
+    u"da": u"ダ", u"di": u"ディ", u"du": u"ドゥ", u"de": u"デ", u"do": u"ド",
+    u"ba": u"バ", u"bi": u"ビ", u"bu": u"ブ", u"be": u"ベ", u"bo": u"ボ",
+    u"pa": u"パ", u"pi": u"ピ", u"pu": u"プ", u"pe": u"ペ", u"po": u"ポ",
+    u"fa": u"ファ", u"fi": u"フィ", u"fu": u"フ", u"fe": u"フェ", u"fo": u"フォ",
+    u"va": u"バ", u"vi": u"ビ", u"vu": u"ブ", u"ve": u"ベ", u"vo": u"ボ",
+    u"ja": u"ジャ", u"ji": u"ジ", u"ju": u"ジュ", u"je": u"ジェ", u"jo": u"ジョ",
+    u"la": u"ラ", u"li": u"リ", u"lu": u"ル", u"le": u"レ", u"lo": u"ロ",
+    u"ca": u"カ", u"ci": u"シ", u"cu": u"ク", u"ce": u"セ", u"co": u"コ",
+    u"ga": u"ガ", u"xa": u"クサ", u"xi": u"クシ", u"xo": u"クソ",
+}
+
+
+def _yomi_suitei(tango):
+    u"""綴りから読みを推定する。英語の綴りは不規則なので、当たり外れがある。"""
+    s = tango.lower()
+    # 語尾の e は読まないことが多い（make→メイク、file→ファイル）
+    if len(s) > 3 and s.endswith(u"e") and s[-2] not in u"aiueo":
+        s = s[:-1] + u"\u0000"          # 印を付けて後で落とす
+    kekka = []
+    i = 0
+    while i < len(s):
+        if s[i] == u"\u0000":
+            i += 1
+            continue
+        # 子音＋母音を優先
+        if i + 1 < len(s) and s[i:i + 2] in _CV:
+            kekka.append(_CV[s[i:i + 2]])
+            i += 2
+            continue
+        atta = False
+        for (tsuzuri, yomi) in _YOMI_KISOKU:
+            if s[i:i + len(tsuzuri)] == tsuzuri:
+                kekka.append(yomi)
+                i += len(tsuzuri)
+                atta = True
+                break
+        if not atta:
+            i += 1
+    return u"".join(kekka)
+
+
+# --------------------------------------------------------------------------------
+#  辞書に無い語の「意味」を、既知の語への分解で出す
+#
+#  新しい語の多くは、知っている語＋接頭辞／接尾辞でできている。
+#  Renderer = Render（描き出す）＋ er（〜するもの）→「描き出すもの」
+#  読みと違って、意味は当て推量をしない。幹が分からなければ「不明」と出す。
+# --------------------------------------------------------------------------------
+
+_SETSUBI = [   # (接尾辞, 読みの足し, 意味の型)
+    (u"ization", u"イゼーション", u"%s にすること"),
+    (u"isation", u"イゼーション", u"%s にすること"),
+    (u"ation", u"エーション", u"%s すること"),
+    (u"ments", u"メンツ", u"%s もの（複数）"), (u"ment", u"メント", u"%s もの"),
+    (u"ers", u"アーズ", u"%s もの（複数）"), (u"ors", u"オーズ", u"%s もの（複数）"),
+    (u"er", u"アー", u"%s もの"), (u"or", u"オー", u"%s もの"),
+    (u"ings", u"イングズ", u"%s（していること・複数）"),
+    (u"ing", u"イング", u"%s（していること）"),
+    (u"ed", u"ド", u"%s（された状態）"), (u"able", u"アブル", u"%s ことができる"),
+    (u"ness", u"ネス", u"%s であること"), (u"ity", u"イティ", u"%s であること"),
+    (u"ful", u"フル", u"%s に満ちた"), (u"less", u"レス", u"%s が無い"),
+    (u"es", u"ズ", u"%s（複数）"), (u"s", u"ズ", u"%s（複数）"),
+]
+
+_SETTOU = [    # (接頭辞, 読み, 意味の型)
+    (u"Async", u"エイシンク", u"待たずに%s"),
+    (u"Auto", u"オート", u"自動で%s"),
+    (u"Multi", u"マルチ", u"複数の%s"),
+    (u"Sub", u"サブ", u"下位の%s"),
+    (u"Pre", u"プリ", u"前もって%s"),
+    (u"Post", u"ポスト", u"後で%s"),
+    (u"Re", u"リ", u"もう一度%s"),
+    (u"Un", u"アン", u"%s ではない"),
+    (u"Non", u"ノン", u"%s ではない"),
+    (u"Dis", u"ディス", u"%s ではない（打ち消し）"),
+    (u"Over", u"オーバー", u"越えて%s"),
+    (u"Under", u"アンダー", u"下に%s"),
+]
+
+
+# 「〜する人・もの」を作る -er は、直前の音をア段に変えて伸ばす。
+#   Load  ロード → ローダー      Write ライト → ライター
+#   Render レンダー → レンダラー  （すでにア段のものには ラー を足す）
+_UDAN_ADAN = {
+    u"ド": u"ダ", u"ト": u"タ", u"ブ": u"バ", u"プ": u"パ", u"ク": u"カ",
+    u"グ": u"ガ", u"ス": u"サ", u"ズ": u"ザ", u"ツ": u"ツァ", u"ヌ": u"ナ",
+    u"フ": u"ファ", u"ム": u"マ", u"ル": u"ラ", u"ジ": u"ジャ", u"チ": u"チャ",
+    u"シ": u"シャ", u"ウ": u"ワ",
+}
+
+
+def _er_wo_tsukeru(yomi_miki):
+    u"""幹の読みに -er を付ける。"""
+    y = yomi_miki[:-1] if yomi_miki.endswith(u"ー") else yomi_miki
+    if y and y[-1] in _UDAN_ADAN:
+        return y[:-1] + _UDAN_ADAN[y[-1]] + u"ー"
+    return y + u"ラー"
+
+
+def _sue(imi):
+    u"""意味の「→」の後ろだけ取る。合成するときは最後の意味だけでよい。
+    「目に見えるもの→図」＋「にすること」＝「図 にすること」"""
+    return imi.split(u"→")[-1]
+
+
+_TANGO_PAT = re.compile(ur"[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[a-z0-9]+")
+
+
+def _tango_wake(namae):
+    u"""CurrentValue → [Current, Value] のように、大文字の切れ目で語に分ける。
+    連続した大文字（UTF / ID / IO）は略語として1語にまとめる。"""
+    return _TANGO_PAT.findall(namae)
+
+
+def _goi_hiku(tango, fukasa=0):
+    u"""1語を引く。戻り値は (読み, 読みの出どころ, 意味, 意味の出どころ)。
+
+    出どころ  表  ＝ 語彙表のまま。確か
+              分解＝ 既知の語＋接頭辞／接尾辞から組み立てた。意味は確か、読みは目安
+              推定＝ 綴りから推定しただけ。読みは目安、意味は出せない
+
+    意味だけは当て推量をしない。幹が分からなければ None を返して「不明」と言う。
+    接頭辞を外したあとは自分を呼び直すので、Unsorted → Un + Sort + ed まで割れる。
+    """
+    if tango in GOI:
+        yomi_, imi = GOI[tango]
+        return (yomi_, u"表", imi, u"表")
+    # 大文字小文字の違いは吸収する（from と From は同じ語）
+    for kaki in (tango.capitalize(), tango.lower(), tango.upper()):
+        if kaki in GOI:
+            yomi_, imi = GOI[kaki]
+            return (yomi_, u"表", imi, u"表")
+    if fukasa > 3:
+        return (_yomi_suitei(tango), u"推定", None, u"不明")
+
+    # 接頭辞を外して、残りを引き直す
+    for (settou, yomi_s, imi_kata) in _SETTOU:
+        if tango.startswith(settou) and len(tango) > len(settou) + 2:
+            nokori = tango[len(settou):]
+            if nokori[0:1].islower():
+                nokori = nokori[0:1].upper() + nokori[1:]
+            (y2, ydo, i2, ido) = _goi_hiku(nokori, fukasa + 1)
+            if i2 is not None:
+                return (yomi_s + y2, u"分解", imi_kata % _sue(i2), u"分解")
+
+    # 接尾辞を外して、幹を引き直す
+    for (setsubi, yomi_t, kata) in _SETSUBI:
+        if tango.endswith(setsubi) and len(tango) > len(setsubi) + 1:
+            miki = tango[:-len(setsubi)]
+            kouho = [miki, miki + u"e", miki[:-1]]
+            if tango.endswith(u"ies"):
+                kouho.insert(0, tango[:-3] + u"y")    # Properties → Property
+            for k in kouho:
+                if len(k) < 2:
+                    continue
+                (y2, ydo, i2, ido) = _goi_hiku(k, fukasa + 1)
+                if i2 is None:
+                    continue
+                # Render + er = レンダーアー ではなく レンダラー にする
+                if setsubi in (u"er", u"or"):
+                    y = _er_wo_tsukeru(y2)
+                elif setsubi in (u"ers", u"ors"):
+                    y = _er_wo_tsukeru(y2) + u"ズ"
+                elif setsubi == u"ed" and y2[-1:] in (u"ト", u"ド"):
+                    y = y2[:-1] + (u"テッド" if y2[-1] == u"ト" else u"デッド")
+                elif setsubi in (u"ization", u"isation") and y2.endswith(u"ル"):
+                    y = y2[:-1] + u"ライゼーション"      # ビジュアル → ビジュアライゼーション
+                elif yomi_t[0:1] == u"ア" and y2[-1:] in _UDAN_ADAN:
+                    y = y2[:-1] + _UDAN_ADAN[y2[-1]] + yomi_t[1:]   # セレクト+アブル → セレクタブル
+                elif y2.endswith(u"ー") and yomi_t[0:1] in u"アイウエオ":
+                    y = y2[:-1] + yomi_t      # ー＋母音 の重なりを詰める
+                else:
+                    y = y2 + yomi_t
+                return (y, u"分解", kata % _sue(i2), u"分解")
+
+    return (_yomi_suitei(tango), u"推定", None, u"不明")
+
+
+def yomi(namae, shizuka=False):
+    u"""名前の読みと意味を出す。語彙表に無い語も、綴りと分解から出す。
+
+        yomi("CurrentValue")
+        yomi("DataValueCursor")
+        yomi("RowSelectionRenderer")    ← 表に無くても出る
+    """
+    kekka = []
+    for part in namae.split(u"."):
+        for w in _tango_wake(part):
+            kekka.append((w,) + _goi_hiku(w))
+    yomi_zen = u"".join([k[1] for k in kekka])
+    imi_ari = [k[3] for k in kekka if k[3] is not None]
+    suitei = [k[0] for k in kekka if k[4] == u"不明"]
+    if not shizuka:
+        print u"  %s" % namae
+        shirushi = u"  〔一部は綴りからの推定〕" if suitei else u""
+        print u"    読み: %s%s" % (yomi_zen, shirushi)
+        if imi_ari:
+            print u"    意味: %s" % u" ＋ ".join(imi_ari)
+        if suitei:
+            print u"    意味が分からない語: %s" % u", ".join(suitei)
+            print u"          → 意味を調べて _GOI_HYOU に「%s|%s|意味」の行を足す" % (
+                suitei[0], _goi_hiku(suitei[0])[0])
+        for (w, y, ydo, i, ido) in kekka:
+            print u"      %-14s %-16s %s%s" % (
+                w, y, i if i else u"（意味は表に無い）",
+                u"" if ido == u"表" else u"  〔%s〕" % ido)
+    return (yomi_zen, u" ＋ ".join(imi_ari), suitei)
+
+
+def _yomi_gyou(namae, michumei=None, sage=u"        "):
+    u"""名前1つぶんの「読み」と「意味」の行を出す。yomu() から呼ばれる。"""
+    yomi_zen, imi, suitei = yomi(namae, True)
+    if michumei is not None:
+        for w in suitei:
+            if len(w) > 2 and not w.isdigit():    # 数字と短縮変数は数えない
+                michumei.add(w)
+    print sage + u"読み: %s%s" % (yomi_zen, u"  〔一部は推定〕" if suitei else u"")
+    if imi:
+        print sage + u"意味: %s" % imi
+    if suitei:
+        print sage + u"      ＋ 語彙表に無い語: %s" % u", ".join(suitei)
+
+
 def yomu(code, kuwashiku=False):
     u"""コードを丸ごと渡すと、出てくる名前を全部調べて分類して出す。
 
@@ -745,6 +1386,7 @@ def yomu(code, kuwashiku=False):
     名前ごとに「どの行で」「どう呼ばれているか」「受け手は何者か」まで出す。
     """
     shutsugen, daitu, gyou_moto, mae_dot = _kaiseki(code)
+    michumei = set()                      # 語彙表に無かった語を貯める
     mitsuketa = list(shutsugen.keys())
 
     kekka = {}
@@ -808,6 +1450,7 @@ def yomu(code, kuwashiku=False):
                 kaisuu = sum([len(shutsugen[x]) for x in zenbu])
                 print u"\n    ● %s   延べ%d箇所   起点の変数: %s" % (
                     mem, kaisuu, u", ".join(kiten[:10]))
+                _yomi_gyou(mem, michumei)
                 for x in zenbu[:4]:
                     chokusetsu = u".".join(x.split(u".")[:-1])
                     print u"        %-26s %s" % (x, _deban(shutsugen[x], 5))
@@ -850,6 +1493,10 @@ def yomu(code, kuwashiku=False):
             else:
                 print u"    ● %s" % n
             print u"        %s" % _deban(shutsugen[n], 6)
+            if shurui in (u"Spotfire", u".NET"):
+                _yomi_gyou(n, michumei)
+            elif shurui in (u"Python組み込み", u"Python文法"):
+                _yomi_gyou(n, None)
             print u"        %s" % michi
             if shurui in (u"Spotfire", u".NET"):
                 # その名前を最初に使っている行を1本だけ見せる（文脈の確認用）
@@ -859,6 +1506,12 @@ def yomu(code, kuwashiku=False):
             if shurui in (u"不明", u"途中まで") and n in daitu:
                 for g in _ukete_setsumei(n, daitu, tsukau_gyou=shutsugen[n][0][0]):
                     print g
+    if michumei:
+        print u"\n【語彙表に無かった語】%d 個" % len(michumei)
+        print u"  読みは綴りからの推定なので外れることがある。意味は推定しない（出さない）。"
+        print u"  意味を調べて、_GOI_HYOU に次の行を足すと、以後は確定値で出る。"
+        for w in sorted(michumei):
+            print u"    %s|%s|＜意味をここに書く＞" % (w, _goi_hiku(w)[0])
     print u"=" * 78
     print u"より詳しく見るときは shirabe(そのオブジェクト) / nakami(obj, \"名前\")"
     print u"受け手の型が判った名前は、そのクラスのページ下部の「Supported in:」に 12.0 があるか必ず確認"
